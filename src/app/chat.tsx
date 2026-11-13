@@ -20,7 +20,7 @@ type Message = {
 };
 
 // Your computer's local IP address
-const BACKEND_URL = "http://10.33.83.247:3000";
+const BACKEND_URL = "http://192.168.100.24:3000";
 
 const quickPrompts = [
   "Explain a topic",

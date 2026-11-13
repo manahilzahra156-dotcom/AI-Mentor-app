@@ -1,61 +1,393 @@
-<<<<<<< HEAD
-# Welcome to your Expo app 👋
+\# AI Mentor
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
-## Get started
 
-1. Install dependencies
+AI Mentor is an adaptive learning mobile application designed to help students understand academic concepts through personalized AI assistance, learning resources, practice activities, quizzes, and progress tracking.
 
-   ```bash
-   npm install
-   ```
 
-2. Start the app
 
-   ```bash
-   npx expo start
-   ```
+The long-term goal is to make AI Mentor an \*\*offline-first learning application\*\*, with on-device AI and optional cloud synchronization.
 
-In the output, you'll find options to open the app in a
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+\## 1. Technology Stack
 
-## Get a fresh project
 
-When you're ready, run:
+
+\### Mobile Application
+
+\- React Native
+
+\- Expo SDK 57
+
+\- TypeScript
+
+\- Expo Router
+
+
+
+\### Backend (Current)
+
+\- Node.js
+
+\- Express.js
+
+\- SQLite
+
+\- bcryptjs for password hashing
+
+\- JSON Web Tokens (JWT) for authentication
+
+\- Google Gemini API for AI responses
+
+
+
+\### Planned Technologies
+
+\- Supabase Authentication
+
+\- Supabase PostgreSQL database
+
+\- llama.cpp through `llama.rn`
+
+\- GGUF language models
+
+\- Local SQLite storage and cloud synchronization
+
+
+
+\## 2. Application Screens
+
+
+
+The current application contains the following screens:
+
+
+
+| Screen | Purpose |
+
+|---|---|
+
+| Home | Main learning dashboard |
+
+| Explore | Explore learning content |
+
+| Topics | Access learning topics |
+
+| Practice | Practice activities |
+
+| Progress | View learning progress |
+
+| Profile | User profile and settings |
+
+| AI Mentor | Interact with the AI assistant |
+
+| Login/Register | User authentication |
+
+
+
+\## 3. Implemented Functionality
+
+
+
+The current development version includes:
+
+
+
+\- User registration and login.
+
+\- Password hashing using bcryptjs.
+
+\- JWT-based authentication.
+
+\- Secure token storage using an authentication storage service.
+
+\- Protected AI chat endpoint.
+
+\- Google Gemini API integration.
+
+\- Backend input validation.
+
+\- Rate limiting.
+
+\- Generic error handling.
+
+\- SQLite database for user account records.
+
+\- React Native mobile interface and tab navigation.
+
+
+
+\## 4. Current Architecture
+
+
+
+The mobile application communicates with an Express backend.
+
+
+
+The backend handles authentication and AI chat requests. User account information is stored in SQLite, while Gemini generates AI responses.
+
+
+
+\## 5. Planned Offline-First Architecture
+
+
+
+The final application aims to support learning and AI assistance without requiring a continuous internet connection.
+
+
+
+\### Offline Functionality
+
+\- On-device AI chat using a GGUF language model.
+
+\- Locally available subjects and learning materials.
+
+\- Practice activities and quizzes.
+
+\- Local progress tracking.
+
+\- SQLite storage for learning data and conversations.
+
+
+
+\### Online Functionality
+
+\- Supabase Authentication.
+
+\- Cloud user profiles.
+
+\- PostgreSQL storage.
+
+\- Synchronization of learning progress.
+
+\- Optional Gemini API fallback.
+
+
+
+\### Target Architecture
+
+
+
+Mobile Application (React Native + Expo)
+
+
+
+\- Local AI: llama.rn / llama.cpp
+
+\- Local Database: SQLite
+
+\- Cloud Authentication: Supabase Auth
+
+\- Cloud Database: Supabase PostgreSQL
+
+\- Optional Online AI: Google Gemini
+
+
+
+\## 6. Database Plan
+
+
+
+\### Existing SQLite Database
+
+
+
+The current backend database contains a `users` table:
+
+
+
+| Column | Description |
+
+|---|---|
+
+| id | Unique user ID |
+
+| email | User email |
+
+| password\_hash | Hashed password |
+
+| created\_at | Account creation timestamp |
+
+
+
+\### Planned Cloud Database
+
+
+
+The Supabase database is expected to include:
+
+
+
+\- profiles
+
+\- subjects
+
+\- topics
+
+\- lessons
+
+\- quizzes
+
+\- quiz\_questions
+
+\- quiz\_attempts
+
+\- knowledge\_progress
+
+\- conversations
+
+\- messages
+
+\- study\_sessions
+
+
+
+Supabase Row Level Security (RLS) will be used to protect user-specific records.
+
+
+
+\## 7. Security
+
+
+
+Current security measures:
+
+\- Password hashing.
+
+\- JWT authentication.
+
+\- Protected chat endpoint.
+
+\- Input validation.
+
+\- Rate limiting.
+
+\- Environment variables for API credentials.
+
+\- Authentication token storage.
+
+
+
+Planned improvements:
+
+\- Supabase Row Level Security.
+
+\- Secure session management.
+
+\- HTTPS for production communication.
+
+\- Improved synchronization security.
+
+
+
+\## 8. Development Setup
+
+
+
+\### Requirements
+
+\- Node.js
+
+\- npm
+
+\- Expo-compatible Android device
+
+\- Expo Go for current JavaScript development
+
+\- Git
+
+
+
+\### Install Dependencies
+
+
 
 ```bash
-npm run reset-project
+
+npm install
+
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
 
-### Other setup steps
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+\### Start the Mobile Application
 
-## Learn more
 
-To learn more about developing your project with Expo, look at the following resources:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
 
-## Join the community
+npx expo start
 
-Join our community of developers creating universal apps.
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
-=======
-# AI-Mentor-app
-AI Mentor mobile app built with React Native, Expo, TypeScript, and Gemini AI
->>>>>>> 92f153250bdcb57b58ea4f52a7f7ef84897ff83c
+
+
+\### Start the Backend
+
+
+
+```bash
+
+npx tsx backend/server.ts
+
+```
+
+
+
+Configure the required environment variables in a private `.env` file. Never commit API keys or secrets.
+
+
+
+For physical-device testing, configure the backend URL to use the computer's reachable local network IP address.
+
+
+
+\## 9. Development Roadmap
+
+
+
+1\. Complete and stabilize existing mobile screens.
+
+2\. Restore and maintain project documentation.
+
+3\. Create a Git checkpoint of the working Gemini version.
+
+4\. Integrate Supabase Authentication.
+
+5\. Design the Supabase PostgreSQL database and RLS policies.
+
+6\. Implement local learning data storage.
+
+7\. Implement offline-to-online synchronization.
+
+8\. Prepare an Android development build.
+
+9\. Integrate llama.rn and a compatible GGUF model.
+
+10\. Test offline AI chat on physical Android devices.
+
+11\. Implement online fallback and error handling.
+
+12\. Perform performance, security, and usability testing.
+
+
+
+\## 10. Project Goal
+
+
+
+AI Mentor aims to become an adaptive, offline-first educational platform that combines personalized AI assistance with structured learning, practice, assessment, and progress tracking.
+
+
+
+Its central learning cycle is:
+
+
+
+\*\*Learn → Practice → Evaluate → Track Progress → Identify Weak Areas → Recommend Learning → Repeat.\*\*
+
+
+
+The objective is to provide accessible AI-powered education while minimizing dependence on paid AI hosting services.

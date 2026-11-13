@@ -88,7 +88,8 @@ const ai = new GoogleGenAI({
   apiKey,
 });
 
-// -------------------------
+
+ // -------------------------
 // JWT authentication
 // -------------------------
 
@@ -122,7 +123,27 @@ function authenticateToken(
       error: "Server configuration error.",
     });
   }
-  app.get(
+
+  try {
+    const decoded = jwt.verify(token, jwtSecret) as {
+      userId: number;
+      email: string;
+    };
+
+    req.user = decoded;
+    return next();
+  } catch {
+    return res.status(401).json({
+      error: "Invalid or expired token.",
+    });
+  }
+}
+
+// -------------------------
+// Current authenticated user
+// -------------------------
+
+app.get(
   "/auth/me",
   authenticateToken,
   (req: AuthRequest, res: Response) => {
@@ -160,21 +181,6 @@ function authenticateToken(
   }
 );
 
-  try {
-    const decoded = jwt.verify(token, jwtSecret) as {
-      userId: number;
-      email: string;
-    };
-
-    req.user = decoded;
-
-    next();
-  } catch {
-    return res.status(401).json({
-      error: "Invalid or expired token.",
-    });
-  }
-}
 
 // -------------------------
 // Register
