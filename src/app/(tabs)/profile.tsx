@@ -1,6 +1,8 @@
-import { router } from "expo-router";
-import { useState } from "react";
+
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -11,12 +13,53 @@ import {
 } from "react-native";
 
 import { removeToken } from "../../services/authStorage";
+import { getSupabaseSession, signOutWithSupabase } from "../../services/supabaseAuth";
+import { useAppTheme } from "../../services/ThemeContext";
 
 export default function ProfileScreen() {
-  const [notifications, setNotifications] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+  const { theme, mode, setThemeMode } = useAppTheme();
+  const colors = theme.colors;
+  const styles = createStyles(colors);
 
-  const handleLogout = async () => {
+  const [notifications, setNotifications] = useState(true);
+  const [fullName, setFullName] = useState("AI Mentor Student");
+  const [email, setEmail] = useState("Student Account");
+  const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      setLoading(true);
+
+      const session = await getSupabaseSession();
+
+      if (session?.user) {
+        const metadata = session.user.user_metadata ?? {};
+
+        setFullName(
+          metadata.full_name?.trim() ||
+          session.user.email?.split("@")[0] ||
+          "AI Mentor Student"
+        );
+
+        setEmail(session.user.email || "Student Account");
+      }
+    } catch (error) {
+      console.error("Profile loading failed:", error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProfile();
+    }, [loadProfile])
+  );
+
+  const handleLogout = () => {
+    if (loggingOut) return;
+
     Alert.alert(
       "Log Out",
       "Are you sure you want to log out?",
@@ -30,15 +73,21 @@ export default function ProfileScreen() {
           style: "destructive",
           onPress: async () => {
             try {
+              setLoggingOut(true);
+
+              await signOutWithSupabase();
               await removeToken();
+
               router.replace("/login");
             } catch (error) {
               console.error("Logout failed:", error);
 
               Alert.alert(
-                "Error",
+                "Logout Failed",
                 "Unable to log out. Please try again."
               );
+
+              setLoggingOut(false);
             }
           },
         },
@@ -46,13 +95,30 @@ export default function ProfileScreen() {
     );
   };
 
+  const handleLearningGoals = () => {
+    Alert.alert(
+      "Learning Goals",
+      "Continue learning every day, complete lessons, and take quizzes to achieve your learning goals."
+    );
+  };
+
+  const handleStudyProgress = () => {
+    router.push("/(tabs)/progress");
+  };
+
+  const initials = fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "S";
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Profile</Text>
         <Text style={styles.headerSubtitle}>
@@ -60,23 +126,40 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
-      {/* Profile Card */}
       <View style={styles.profileCard}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>M</Text>
+          {loading ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.avatarText}>{initials}</Text>
+          )}
         </View>
 
         <View style={styles.profileInfo}>
-          <Text style={styles.name}>AI Mentor Student</Text>
-          <Text style={styles.email}>Student Account</Text>
+          <Text style={styles.name} numberOfLines={1}>
+            {loading ? "Loading profile..." : fullName}
+          </Text>
+
+          <Text style={styles.email} numberOfLines={1}>
+            {email}
+          </Text>
+
+          <View style={styles.studentBadge}>
+            <Text style={styles.studentBadgeText}>AI MENTOR STUDENT</Text>
+          </View>
         </View>
       </View>
 
-      {/* Learning Section */}
       <Text style={styles.sectionTitle}>Learning</Text>
 
       <View style={styles.card}>
-        <View style={styles.settingRow}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.settingRow,
+            pressed && styles.rowPressed,
+          ]}
+          onPress={handleLearningGoals}
+        >
           <View style={styles.iconBox}>
             <Text style={styles.icon}>📚</Text>
           </View>
@@ -84,16 +167,22 @@ export default function ProfileScreen() {
           <View style={styles.settingInfo}>
             <Text style={styles.settingTitle}>Learning Goals</Text>
             <Text style={styles.settingSubtitle}>
-              Manage your study goals
+              Tips to manage your study goals
             </Text>
           </View>
 
           <Text style={styles.arrow}>›</Text>
-        </View>
+        </Pressable>
 
         <View style={styles.divider} />
 
-        <View style={styles.settingRow}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.settingRow,
+            pressed && styles.rowPressed,
+          ]}
+          onPress={handleStudyProgress}
+        >
           <View style={styles.iconBox}>
             <Text style={styles.icon}>🎯</Text>
           </View>
@@ -106,10 +195,9 @@ export default function ProfileScreen() {
           </View>
 
           <Text style={styles.arrow}>›</Text>
-        </View>
+        </Pressable>
       </View>
 
-      {/* Preferences */}
       <Text style={styles.sectionTitle}>Preferences</Text>
 
       <View style={styles.card}>
@@ -121,13 +209,20 @@ export default function ProfileScreen() {
           <View style={styles.settingInfo}>
             <Text style={styles.settingTitle}>Notifications</Text>
             <Text style={styles.settingSubtitle}>
-              Receive learning reminders
+              {notifications
+                ? "Learning reminders enabled"
+                : "Learning reminders disabled"}
             </Text>
           </View>
 
           <Switch
             value={notifications}
             onValueChange={setNotifications}
+            trackColor={{
+              false: colors.border,
+              true: colors.primary,
+            }}
+            thumbColor="#FFFFFF"
           />
         </View>
 
@@ -135,24 +230,34 @@ export default function ProfileScreen() {
 
         <View style={styles.settingRow}>
           <View style={styles.iconBox}>
-            <Text style={styles.icon}>🌙</Text>
+            <Text style={styles.icon}>
+              {mode === "dark" ? "🌙" : "☀️"}
+            </Text>
           </View>
 
           <View style={styles.settingInfo}>
             <Text style={styles.settingTitle}>Dark Mode</Text>
             <Text style={styles.settingSubtitle}>
-              Change app appearance
+              {mode === "dark"
+                ? "Dark appearance is enabled"
+                : "Light appearance is enabled"}
             </Text>
           </View>
 
           <Switch
-            value={darkMode}
-            onValueChange={setDarkMode}
+            value={mode === "dark"}
+            onValueChange={(enabled) =>
+              setThemeMode(enabled ? "dark" : "light")
+            }
+            trackColor={{
+              false: colors.border,
+              true: colors.primary,
+            }}
+            thumbColor="#FFFFFF"
           />
         </View>
       </View>
 
-      {/* Security */}
       <Text style={styles.sectionTitle}>Security</Text>
 
       <View style={styles.card}>
@@ -166,7 +271,7 @@ export default function ProfileScreen() {
               Secure Authentication
             </Text>
             <Text style={styles.settingSubtitle}>
-              JWT authentication is enabled
+              Supabase authentication is enabled
             </Text>
           </View>
 
@@ -187,22 +292,29 @@ export default function ProfileScreen() {
               Secure Token Storage
             </Text>
             <Text style={styles.settingSubtitle}>
-              Authentication token is stored securely
+              Authentication session is stored securely
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Logout */}
       <Pressable
         style={({ pressed }) => [
           styles.logoutButton,
           pressed && styles.logoutButtonPressed,
+          loggingOut && styles.disabledButton,
         ]}
         onPress={handleLogout}
+        disabled={loggingOut}
       >
-        <Text style={styles.logoutIcon}>↪</Text>
-        <Text style={styles.logoutText}>Log Out</Text>
+        {loggingOut ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <>
+            <Text style={styles.logoutIcon}>↪</Text>
+            <Text style={styles.logoutText}>Log Out</Text>
+          </>
+        )}
       </Pressable>
 
       <Text style={styles.version}>AI Mentor • Version 1.0.0</Text>
@@ -210,189 +322,218 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F6F7FB",
-  },
+function createStyles(
+  colors: typeof import("../../constants/theme").lightTheme.colors
+) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
 
-  content: {
-    paddingBottom: 40,
-  },
+    content: {
+      paddingBottom: 40,
+    },
 
-  header: {
-    backgroundColor: "#172554",
-    paddingTop: 60,
-    paddingHorizontal: 20,
-    paddingBottom: 25,
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
-  },
+    header: {
+      backgroundColor: colors.primaryDark,
+      paddingTop: 60,
+      paddingHorizontal: 20,
+      paddingBottom: 28,
+      borderBottomLeftRadius: 26,
+      borderBottomRightRadius: 26,
+    },
 
-  headerTitle: {
-    color: "#FFFFFF",
-    fontSize: 28,
-    fontWeight: "800",
-  },
+    headerTitle: {
+      color: "#FFFFFF",
+      fontSize: 28,
+      fontWeight: "800",
+    },
 
-  headerSubtitle: {
-    color: "#CBD5E1",
-    fontSize: 14,
-    marginTop: 5,
-  },
+    headerSubtitle: {
+      color: "#E9DDFF",
+      fontSize: 14,
+      marginTop: 5,
+    },
 
-  profileCard: {
-    marginHorizontal: 16,
-    marginTop: -5,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
+    profileCard: {
+      marginHorizontal: 16,
+      marginTop: 16,
+      backgroundColor: colors.surface,
+      borderRadius: 20,
+      padding: 18,
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  avatar: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: "#6D4AFF",
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    avatar: {
+      width: 62,
+      height: 62,
+      borderRadius: 31,
+      backgroundColor: colors.primary,
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  avatarText: {
-    color: "#FFFFFF",
-    fontSize: 26,
-    fontWeight: "800",
-  },
+    avatarText: {
+      color: "#FFFFFF",
+      fontSize: 26,
+      fontWeight: "800",
+    },
 
-  profileInfo: {
-    marginLeft: 14,
-  },
+    profileInfo: {
+      flex: 1,
+      marginLeft: 14,
+    },
 
-  name: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#172554",
-  },
+    name: {
+      fontSize: 17,
+      fontWeight: "800",
+      color: colors.text,
+    },
 
-  email: {
-    marginTop: 4,
-    fontSize: 13,
-    color: "#6B7280",
-  },
+    email: {
+      marginTop: 4,
+      fontSize: 12,
+      color: colors.textSecondary,
+    },
 
-  sectionTitle: {
-    marginTop: 25,
-    marginBottom: 10,
-    marginHorizontal: 18,
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#172554",
-  },
+    studentBadge: {
+      alignSelf: "flex-start",
+      backgroundColor: colors.surfaceSecondary,
+      borderRadius: 7,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      marginTop: 7,
+    },
 
-  card: {
-    marginHorizontal: 16,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    paddingHorizontal: 15,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
+    studentBadgeText: {
+      color: colors.primary,
+      fontSize: 8,
+      fontWeight: "900",
+      letterSpacing: 0.7,
+    },
 
-  settingRow: {
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-  },
+    sectionTitle: {
+      marginTop: 25,
+      marginBottom: 10,
+      marginHorizontal: 18,
+      fontSize: 16,
+      fontWeight: "800",
+      color: colors.text,
+    },
 
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: "#F1EEFF",
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    card: {
+      marginHorizontal: 16,
+      backgroundColor: colors.surface,
+      borderRadius: 18,
+      paddingHorizontal: 15,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  icon: {
-    fontSize: 20,
-  },
+    settingRow: {
+      minHeight: 72,
+      flexDirection: "row",
+      alignItems: "center",
+    },
 
-  settingInfo: {
-    flex: 1,
-    marginLeft: 12,
-    marginRight: 8,
-  },
+    rowPressed: {
+      opacity: 0.65,
+    },
 
-  settingTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#1F2937",
-  },
+    iconBox: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      backgroundColor: colors.surfaceSecondary,
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  settingSubtitle: {
-    marginTop: 4,
-    fontSize: 11,
-    color: "#6B7280",
-  },
+    icon: {
+      fontSize: 20,
+    },
 
-  arrow: {
-    fontSize: 27,
-    color: "#9CA3AF",
-  },
+    settingInfo: {
+      flex: 1,
+      marginLeft: 12,
+      marginRight: 8,
+    },
 
-  divider: {
-    height: 1,
-    backgroundColor: "#E5E7EB",
-  },
+    settingTitle: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: colors.text,
+    },
 
-  secureBadge: {
-    backgroundColor: "#DCFCE7",
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 10,
-  },
+    settingSubtitle: {
+      marginTop: 4,
+      fontSize: 11,
+      color: colors.textSecondary,
+    },
 
-  secureBadgeText: {
-    color: "#15803D",
-    fontSize: 10,
-    fontWeight: "800",
-  },
+    arrow: {
+      fontSize: 27,
+      color: colors.textMuted,
+    },
 
-  logoutButton: {
-    marginHorizontal: 16,
-    marginTop: 28,
-    height: 52,
-    borderRadius: 15,
-    backgroundColor: "#EF4444",
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+    },
 
-  logoutButtonPressed: {
-    opacity: 0.75,
-  },
+    secureBadge: {
+      backgroundColor: colors.primaryLight,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 10,
+    },
 
-  logoutIcon: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    marginRight: 8,
-  },
+    secureBadgeText: {
+      color: colors.primary,
+      fontSize: 10,
+      fontWeight: "800",
+    },
 
-  logoutText: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "800",
-  },
+    logoutButton: {
+      marginHorizontal: 16,
+      marginTop: 28,
+      height: 52,
+      borderRadius: 15,
+      backgroundColor: colors.danger,
+      flexDirection: "row",
+      justifyContent: "center",
+      alignItems: "center",
+    },
 
-  version: {
-    textAlign: "center",
-    marginTop: 18,
-    color: "#9CA3AF",
-    fontSize: 11,
-  },
-});
+    logoutButtonPressed: {
+      opacity: 0.75,
+    },
+
+    disabledButton: {
+      opacity: 0.65,
+    },
+
+    logoutIcon: {
+      color: "#FFFFFF",
+      fontSize: 20,
+      marginRight: 8,
+    },
+
+    logoutText: {
+      color: "#FFFFFF",
+      fontSize: 16,
+      fontWeight: "800",
+    },
+
+    version: {
+      textAlign: "center",
+      marginTop: 18,
+      color: colors.textMuted,
+      fontSize: 11,
+    },
+  });
+}

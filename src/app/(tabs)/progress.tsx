@@ -1,427 +1,640 @@
+
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import {
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
+import { useAppTheme } from "../../services/ThemeContext";
+import {
+  getLearningStats,
+  getSubjectProgress,
+  getTopicPerformance,
+  type LearningStats,
+  type SubjectProgress,
+  type TopicPerformance,
+} from "../../services/database";
+
+const subjectIcons: Record<string, string> = {
+  Python: "🐍",
+  "Mobile Development": "📱",
+  "Artificial Intelligence": "🧠",
+};
+
 export default function ProgressScreen() {
+  const { theme } = useAppTheme();
+  const colors = theme.colors;
+  const styles = createStyles(colors);
+
+  const [stats, setStats] = useState<LearningStats | null>(null);
+  const [subjects, setSubjects] = useState<SubjectProgress[]>([]);
+  const [topics, setTopics] = useState<TopicPerformance[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const [nextStats, nextSubjects, nextTopics] = await Promise.all([
+        getLearningStats(),
+        getSubjectProgress(),
+        getTopicPerformance(),
+      ]);
+
+      setStats(nextStats);
+      setSubjects(nextSubjects);
+      setTopics(nextTopics);
+    } catch (err) {
+      console.error("Failed to load progress:", err);
+      setError("Unable to load your progress. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const attemptedTopics = topics.filter(
+    (topic) => topic.mastery !== null
+  );
+
+  const strongTopics = [...attemptedTopics]
+    .filter((topic) => (topic.mastery ?? 0) >= 70)
+    .sort((a, b) => (b.mastery ?? 0) - (a.mastery ?? 0))
+    .slice(0, 3);
+
+  const weakTopics = [...attemptedTopics]
+    .filter((topic) => (topic.mastery ?? 0) < 60)
+    .sort((a, b) => (a.mastery ?? 0) - (b.mastery ?? 0))
+    .slice(0, 3);
+
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Your Progress</Text>
+        <Text style={styles.eyebrow}>YOUR ACHIEVEMENTS</Text>
+        <Text style={styles.title}>Your Progress 📊</Text>
         <Text style={styles.subtitle}>
-          Keep learning and build your skills
+          Your real learning activity, saved on this device
         </Text>
       </View>
 
-      {/* Overall Mastery */}
-      <View style={styles.masteryCard}>
-        <View>
-          <Text style={styles.cardLabel}>Overall Mastery</Text>
-          <Text style={styles.masteryNumber}>64%</Text>
-          <Text style={styles.masteryText}>
-            You're making great progress!
+      {loading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator color={colors.primary} size="large" />
+          <Text style={styles.loadingText}>Loading your progress...</Text>
+        </View>
+      ) : error || !stats ? (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorEmoji}>⚠️</Text>
+          <Text style={styles.errorTitle}>Unable to Load Progress</Text>
+          <Text style={styles.errorText}>
+            {error || "No progress data available."}
           </Text>
+
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={load}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.retryButtonText}>Try Again</Text>
+          </TouchableOpacity>
         </View>
+      ) : (
+        <>
+          <View style={styles.masteryCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardLabel}>LESSON COMPLETION</Text>
+              <Text style={styles.masteryNumber}>
+                {stats.completionPercentage}%
+              </Text>
+              <Text style={styles.masteryText}>
+                {stats.completedTopics} of {stats.totalTopics} lessons completed
+              </Text>
+            </View>
 
-        <View style={styles.progressCircle}>
-          <Text style={styles.circleText}>64%</Text>
-        </View>
-      </View>
+            <View style={styles.progressCircle}>
+              <Text style={styles.circleText}>
+                {stats.completionPercentage}%
+              </Text>
+              <Text style={styles.circleLabel}>Complete</Text>
+            </View>
+          </View>
 
-      {/* Statistics */}
-      <Text style={styles.sectionTitle}>Your Statistics</Text>
+          <Text style={styles.sectionTitle}>Your Statistics</Text>
 
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>🔥</Text>
-          <Text style={styles.statNumber}>7</Text>
-          <Text style={styles.statLabel}>Day Streak</Text>
-        </View>
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statIcon}>🔥</Text>
+              <Text style={styles.statNumber}>{stats.currentStreak}</Text>
+              <Text style={styles.statLabel}>Day Streak</Text>
+            </View>
 
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>⏱️</Text>
-          <Text style={styles.statNumber}>12h</Text>
-          <Text style={styles.statLabel}>Study Time</Text>
-        </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statIcon}>📝</Text>
+              <Text style={styles.statNumber}>{stats.quizzesTaken}</Text>
+              <Text style={styles.statLabel}>Quizzes</Text>
+            </View>
 
-        <View style={styles.statCard}>
-          <Text style={styles.statIcon}>✓</Text>
-          <Text style={styles.statNumber}>86</Text>
-          <Text style={styles.statLabel}>Questions</Text>
-        </View>
-      </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statIcon}>✓</Text>
+              <Text style={styles.statNumber}>{stats.questionsAnswered}</Text>
+              <Text style={styles.statLabel}>Questions</Text>
+            </View>
+          </View>
 
-      {/* Subject Progress */}
-      <Text style={styles.sectionTitle}>Subject Progress</Text>
+          <View style={styles.averageCard}>
+            <Text style={styles.averageLabel}>AVERAGE QUIZ SCORE</Text>
+            <Text style={styles.averageValue}>{stats.averageScore}%</Text>
+          </View>
 
-      <View style={styles.subjectCard}>
-        <View style={styles.subjectHeader}>
-          <Text style={styles.subjectName}>Python</Text>
-          <Text style={styles.subjectPercentage}>68%</Text>
-        </View>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Subject Progress</Text>
+            <Text style={styles.sectionSubtitle}>
+              Calculated from completed lessons
+            </Text>
+          </View>
 
-        <View style={styles.progressBackground}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: "68%" },
-            ]}
-          />
-        </View>
+          {subjects.length > 0 ? (
+            subjects.map((subject) => (
+              <View key={subject.id} style={styles.subjectCard}>
+                <View style={styles.subjectHeader}>
+                  <View style={styles.subjectNameRow}>
+                    <Text style={styles.subjectEmoji}>
+                      {subjectIcons[subject.name] ?? "📘"}
+                    </Text>
+                    <Text style={styles.subjectName}>{subject.name}</Text>
+                  </View>
 
-        <Text style={styles.subjectInfo}>
-          12 topics completed
-        </Text>
-      </View>
+                  <Text style={styles.subjectPercentage}>
+                    {subject.percentage}%
+                  </Text>
+                </View>
 
-      <View style={styles.subjectCard}>
-        <View style={styles.subjectHeader}>
-          <Text style={styles.subjectName}>Mobile Development</Text>
-          <Text style={styles.subjectPercentage}>42%</Text>
-        </View>
+                <View style={styles.progressBackground}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, subject.percentage)
+                        )}%`,
+                      },
+                    ]}
+                  />
+                </View>
 
-        <View style={styles.progressBackground}>
-          <View
-            style={[
-              styles.progressFill,
-              styles.mobileProgress,
-              { width: "42%" },
-            ]}
-          />
-        </View>
+                <Text style={styles.subjectInfo}>
+                  {subject.completed_topics} of {subject.total_topics} topics completed
+                </Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.empty}>
+              No subjects available yet. Add a course in Topics.
+            </Text>
+          )}
 
-        <Text style={styles.subjectInfo}>
-          7 topics completed
-        </Text>
-      </View>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Strong Topics 💪</Text>
+            <Text style={styles.sectionSubtitle}>
+              Topics with quiz mastery of 70% or higher
+            </Text>
+          </View>
 
-      <View style={styles.subjectCard}>
-        <View style={styles.subjectHeader}>
-          <Text style={styles.subjectName}>Artificial Intelligence</Text>
-          <Text style={styles.subjectPercentage}>31%</Text>
-        </View>
+          {strongTopics.length > 0 ? (
+            strongTopics.map((topic) => (
+              <View key={topic.id} style={styles.topicCard}>
+                <Text style={styles.topicName}>{topic.title}</Text>
+                <Text style={styles.topicScore}>{topic.mastery}%</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.empty}>
+              Complete topic quizzes to identify your strongest areas.
+            </Text>
+          )}
 
-        <View style={styles.progressBackground}>
-          <View
-            style={[
-              styles.progressFill,
-              styles.aiProgress,
-              { width: "31%" },
-            ]}
-          />
-        </View>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Topics to Improve 🎯</Text>
+            <Text style={styles.sectionSubtitle}>
+              Based on your quiz results
+            </Text>
+          </View>
 
-        <Text style={styles.subjectInfo}>
-          5 topics completed
-        </Text>
-      </View>
+          {weakTopics.length > 0 ? (
+            weakTopics.map((topic) => (
+              <View key={topic.id} style={styles.weakCard}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.weakTopic}>{topic.title}</Text>
+                  <Text style={styles.weakInfo}>
+                    {topic.attempts} quiz attempt(s)
+                  </Text>
+                </View>
 
-      {/* Strong Topics */}
-      <Text style={styles.sectionTitle}>Strong Topics 💪</Text>
+                <Text style={styles.weakScore}>{topic.mastery}%</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.empty}>
+              No weak topics identified yet. Take a few quizzes first.
+            </Text>
+          )}
 
-      <View style={styles.topicCard}>
-        <Text style={styles.topicName}>Variables</Text>
-        <Text style={styles.topicScore}>90%</Text>
-      </View>
+          <View style={styles.recommendationCard}>
+            <Text style={styles.recommendationTitle}>
+              🤖 Learning Recommendation
+            </Text>
 
-      <View style={styles.topicCard}>
-        <Text style={styles.topicName}>Data Types</Text>
-        <Text style={styles.topicScore}>85%</Text>
-      </View>
+            <Text style={styles.recommendationText}>
+              {weakTopics.length > 0
+                ? `Spend some time revising ${weakTopics[0].title}. Review its lesson, then take another topic quiz to measure improvement.`
+                : stats.completedTopics < stats.totalTopics
+                  ? "Continue with an unfinished lesson, then complete a quiz to start building your performance history."
+                  : "Great work! Keep taking quizzes to maintain your knowledge and track your performance."}
+            </Text>
+          </View>
+        </>
+      )}
 
-      <View style={styles.topicCard}>
-        <Text style={styles.topicName}>Conditions</Text>
-        <Text style={styles.topicScore}>78%</Text>
-      </View>
-
-      {/* Weak Topics */}
-      <Text style={styles.sectionTitle}>Topics to Improve 🎯</Text>
-
-      <View style={styles.weakCard}>
-        <View>
-          <Text style={styles.weakTopic}>Python Functions</Text>
-          <Text style={styles.weakInfo}>
-            Practice recommended
-          </Text>
-        </View>
-
-        <Text style={styles.weakScore}>35%</Text>
-      </View>
-
-      <View style={styles.weakCard}>
-        <View>
-          <Text style={styles.weakTopic}>Binary Trees</Text>
-          <Text style={styles.weakInfo}>
-            Practice recommended
-          </Text>
-        </View>
-
-        <Text style={styles.weakScore}>32%</Text>
-      </View>
-
-      {/* AI Recommendation */}
-      <View style={styles.recommendationCard}>
-        <Text style={styles.recommendationTitle}>
-          🤖 AI Recommendation
-        </Text>
-
-        <Text style={styles.recommendationText}>
-          Focus on Python Functions next. Complete a short
-          lesson and take a practice quiz to improve your
-          mastery.
-        </Text>
-      </View>
+      <View style={{ height: 30 }} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F6F7FB",
-  },
+function createStyles(
+  colors: typeof import("../../constants/theme").lightTheme.colors
+) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
 
-  content: {
-    padding: 20,
-    paddingBottom: 35,
-  },
+    content: {
+      padding: 20,
+      paddingTop: 55,
+      paddingBottom: 35,
+    },
 
-  header: {
-    marginTop: 45,
-    marginBottom: 22,
-  },
+    header: {
+      marginBottom: 23,
+    },
 
-  title: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: "#172554",
-  },
+    eyebrow: {
+      color: colors.primary,
+      fontSize: 10,
+      fontWeight: "800",
+      letterSpacing: 1.3,
+      marginBottom: 6,
+    },
 
-  subtitle: {
-    marginTop: 6,
-    fontSize: 14,
-    color: "#6B7280",
-  },
+    title: {
+      color: colors.text,
+      fontSize: 27,
+      fontWeight: "900",
+    },
 
-  masteryCard: {
-    backgroundColor: "#172554",
-    borderRadius: 22,
-    padding: 20,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+    subtitle: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      marginTop: 6,
+    },
 
-  cardLabel: {
-    color: "#CBD5E1",
-    fontSize: 14,
-    fontWeight: "600",
-  },
+    loadingContainer: {
+      paddingVertical: 45,
+      alignItems: "center",
+    },
 
-  masteryNumber: {
-    color: "#FFFFFF",
-    fontSize: 38,
-    fontWeight: "800",
-    marginTop: 5,
-  },
+    loadingText: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      marginTop: 12,
+    },
 
-  masteryText: {
-    color: "#CBD5E1",
-    fontSize: 12,
-    marginTop: 2,
-  },
+    errorCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      padding: 22,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: "center",
+    },
 
-  progressCircle: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    borderWidth: 8,
-    borderColor: "#8B5CF6",
-    justifyContent: "center",
-    alignItems: "center",
-  },
+    errorEmoji: {
+      fontSize: 32,
+      marginBottom: 10,
+    },
 
-  circleText: {
-    color: "#FFFFFF",
-    fontSize: 17,
-    fontWeight: "800",
-  },
+    errorTitle: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: "900",
+    },
 
-  sectionTitle: {
-    fontSize: 19,
-    fontWeight: "800",
-    color: "#172554",
-    marginTop: 25,
-    marginBottom: 12,
-  },
+    errorText: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      textAlign: "center",
+      lineHeight: 19,
+      marginTop: 8,
+    },
 
-  statsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
+    retryButton: {
+      backgroundColor: colors.primary,
+      borderRadius: 11,
+      paddingHorizontal: 22,
+      paddingVertical: 11,
+      marginTop: 16,
+    },
 
-  statCard: {
-    width: "31.5%",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 14,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
+    retryButtonText: {
+      color: "#FFFFFF",
+      fontSize: 12,
+      fontWeight: "900",
+    },
 
-  statIcon: {
-    fontSize: 22,
-    marginBottom: 5,
-  },
+    masteryCard: {
+      backgroundColor: colors.primaryDark,
+      borderRadius: 22,
+      padding: 20,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
 
-  statNumber: {
-    fontSize: 19,
-    fontWeight: "800",
-    color: "#172554",
-  },
+    cardLabel: {
+      color: "#E9DDFF",
+      fontSize: 10,
+      fontWeight: "800",
+      letterSpacing: 1,
+    },
 
-  statLabel: {
-    fontSize: 10,
-    color: "#6B7280",
-    marginTop: 3,
-    textAlign: "center",
-  },
+    masteryNumber: {
+      color: "#FFFFFF",
+      fontSize: 39,
+      fontWeight: "900",
+      marginTop: 7,
+    },
 
-  subjectCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 17,
-    padding: 16,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
+    masteryText: {
+      color: "#E9DDFF",
+      fontSize: 11,
+      marginTop: 3,
+    },
 
-  subjectHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
+    progressCircle: {
+      width: 86,
+      height: 86,
+      borderRadius: 43,
+      borderWidth: 7,
+      borderColor: "#D8C6FF",
+      justifyContent: "center",
+      alignItems: "center",
+      marginLeft: 10,
+    },
 
-  subjectName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1F2937",
-    flex: 1,
-  },
+    circleText: {
+      color: "#FFFFFF",
+      fontSize: 19,
+      fontWeight: "900",
+    },
 
-  subjectPercentage: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#6D4AFF",
-  },
+    circleLabel: {
+      color: "#E9DDFF",
+      fontSize: 9,
+      marginTop: 2,
+    },
 
-  progressBackground: {
-    height: 8,
-    backgroundColor: "#E5E7EB",
-    borderRadius: 10,
-    overflow: "hidden",
-  },
+    sectionHeader: {
+      marginTop: 25,
+      marginBottom: 12,
+    },
 
-  progressFill: {
-    height: "100%",
-    backgroundColor: "#6D4AFF",
-    borderRadius: 10,
-  },
+    sectionTitle: {
+      color: colors.text,
+      fontSize: 18,
+      fontWeight: "800",
+    },
 
-  mobileProgress: {
-    backgroundColor: "#14B8A6",
-  },
+    sectionSubtitle: {
+      color: colors.textSecondary,
+      fontSize: 11,
+      marginTop: 4,
+    },
 
-  aiProgress: {
-    backgroundColor: "#F59E0B",
-  },
+    statsRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: 9,
+      marginTop: 13,
+    },
 
-  subjectInfo: {
-    fontSize: 11,
-    color: "#9CA3AF",
-    marginTop: 8,
-  },
+    statCard: {
+      flex: 1,
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      paddingVertical: 14,
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  topicCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 9,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
+    statIcon: {
+      fontSize: 20,
+      marginBottom: 7,
+    },
 
-  topicName: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#374151",
-  },
+    statNumber: {
+      color: colors.text,
+      fontSize: 19,
+      fontWeight: "900",
+    },
 
-  topicScore: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#16A34A",
-  },
+    statLabel: {
+      color: colors.textSecondary,
+      fontSize: 9,
+      marginTop: 4,
+    },
 
-  weakCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 9,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
+    averageCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 15,
+      marginTop: 12,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
 
-  weakTopic: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#374151",
-  },
+    averageLabel: {
+      color: colors.textSecondary,
+      fontSize: 10,
+      fontWeight: "800",
+    },
 
-  weakInfo: {
-    fontSize: 11,
-    color: "#9CA3AF",
-    marginTop: 4,
-  },
+    averageValue: {
+      color: colors.success,
+      fontSize: 20,
+      fontWeight: "900",
+    },
 
-  weakScore: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#DC2626",
-  },
+    subjectCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 17,
+      padding: 16,
+      marginBottom: 11,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  recommendationCard: {
-    backgroundColor: "#EEF2FF",
-    borderRadius: 18,
-    padding: 17,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: "#DDD6FE",
-  },
+    subjectHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 11,
+    },
 
-  recommendationTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#4338CA",
-    marginBottom: 7,
-  },
+    subjectNameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
+    },
 
-  recommendationText: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: "#4B5563",
-  },
-});
+    subjectEmoji: {
+      fontSize: 17,
+      marginRight: 8,
+    },
+
+    subjectName: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: "800",
+      flexShrink: 1,
+    },
+
+    subjectPercentage: {
+      color: colors.primary,
+      fontSize: 14,
+      fontWeight: "900",
+    },
+
+    progressBackground: {
+      height: 8,
+      backgroundColor: colors.surfaceSecondary,
+      borderRadius: 10,
+      overflow: "hidden",
+    },
+
+    progressFill: {
+      height: "100%",
+      backgroundColor: colors.primary,
+      borderRadius: 10,
+    },
+
+    subjectInfo: {
+      color: colors.textMuted,
+      fontSize: 10,
+      marginTop: 8,
+    },
+
+    topicCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 15,
+      padding: 15,
+      marginBottom: 9,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+
+    topicName: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: "700",
+    },
+
+    topicScore: {
+      color: colors.success,
+      fontSize: 14,
+      fontWeight: "900",
+    },
+
+    weakCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 15,
+      padding: 15,
+      marginBottom: 9,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: colors.danger,
+    },
+
+    weakTopic: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: "800",
+    },
+
+    weakInfo: {
+      color: colors.textSecondary,
+      fontSize: 10,
+      marginTop: 4,
+    },
+
+    weakScore: {
+      color: colors.danger,
+      fontSize: 16,
+      fontWeight: "900",
+    },
+
+    recommendationCard: {
+      backgroundColor: colors.surfaceSecondary,
+      borderRadius: 18,
+      padding: 17,
+      marginTop: 17,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+
+    recommendationTitle: {
+      color: colors.primary,
+      fontSize: 15,
+      fontWeight: "900",
+      marginBottom: 9,
+    },
+
+    recommendationText: {
+      color: colors.text,
+      fontSize: 12,
+      lineHeight: 20,
+    },
+
+    empty: {
+      color: colors.textSecondary,
+      fontSize: 12,
+      textAlign: "center",
+      padding: 18,
+    },
+  });
+}
