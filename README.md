@@ -390,4 +390,4 @@ Its central learning cycle is:
 
 
 
-The objective is to provide accessible AI-powered education while minimizing dependence on paid AI hosting services.
+The objective is to provide accessible AI-powered education while minimizing dependence on paid AI hosting services."# AI-Mentor-app" 
