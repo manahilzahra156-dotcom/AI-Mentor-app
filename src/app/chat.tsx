@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -13,6 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+
 import ChatLessonActions from "../components/ChatLessonActions";
 
 import {
@@ -21,13 +23,12 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from "expo-audio";
-import { CameraView, useCameraPermissions } from "expo-camera";
 
 import { Ionicons } from "@expo/vector-icons";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Speech from "expo-speech";
 
-import { saveChatMessage } from "../services/database";
 import { getSupabaseSession } from "../services/supabaseAuth";
 import { useAppTheme } from "../services/ThemeContext";
 
@@ -52,8 +53,6 @@ type Message = {
 type MediaData = {
   imageBase64?: string;
   imageMimeType?: string;
-  audioBase64?: string;
-  audioMimeType?: string;
   imageUri?: string | null;
 };
 
@@ -84,27 +83,21 @@ export default function ChatScreen() {
   const [cameraVisible, setCameraVisible] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
 
-  const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(
-    null
-  );
+  const [speakingMessageId, setSpeakingMessageId] =
+    useState<string | null>(null);
 
   const [messages, setMessages] = useState<Message[]>([]);
-
-  // Cloud conversation history
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<
-    string | null
-  >(null);
+  const [activeConversationId, setActiveConversationId] =
+    useState<string | null>(null);
 
   const [historyVisible, setHistoryVisible] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  // Rename dialog
   const [renameVisible, setRenameVisible] = useState(false);
   const [renameValue, setRenameValue] = useState("");
-  const [conversationToRename, setConversationToRename] = useState<
-    string | null
-  >(null);
+  const [conversationToRename, setConversationToRename] =
+    useState<string | null>(null);
 
   const speechRequestId = useRef(0);
   const cameraRef = useRef<CameraView>(null);
@@ -115,10 +108,23 @@ export default function ChatScreen() {
 
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
-  // --------------------------------------------------
-  // Load cloud conversation history
-  // --------------------------------------------------
+  // Convert SQLite history into chat messages.
+  const convertSavedMessages = (
+    savedMessages: Awaited<ReturnType<typeof listChatMessages>>
+  ): Message[] => {
+    if (savedMessages.length === 0) {
+      return [WELCOME_MESSAGE];
+    }
 
+    return savedMessages.map((item) => ({
+      id: item.id,
+      text: item.content,
+      sender: item.role === "user" ? "user" : "ai",
+      imageUri: item.image_uri ?? null,
+    }));
+  };
+
+  // Load locally saved history.
   useEffect(() => {
     let mounted = true;
 
@@ -133,50 +139,37 @@ export default function ChatScreen() {
         setConversations(savedConversations);
 
         if (savedConversations.length > 0) {
-          const latestConversation = savedConversations[0];
-
-          const savedMessages = await listChatMessages(
-            latestConversation.id
-          );
+          const latest = savedConversations[0];
+          const savedMessages = await listChatMessages(latest.id);
 
           if (!mounted) return;
 
-          setActiveConversationId(latestConversation.id);
-
-          setMessages(
-            savedMessages.length > 0
-              ? savedMessages.map((item) => ({
-                  id: item.id,
-                  text: item.content,
-                  sender: item.role === "user" ? "user" : "ai",
-                }))
-              : [WELCOME_MESSAGE]
-          );
+          setActiveConversationId(latest.id);
+          setMessages(convertSavedMessages(savedMessages));
         } else {
-          const newConversation = await createChatConversation("New Chat");
+          const created = await createChatConversation("New Chat");
 
           if (!mounted) return;
 
-          setConversations([newConversation]);
-          setActiveConversationId(newConversation.id);
+          setConversations([created]);
+          setActiveConversationId(created.id);
           setMessages([WELCOME_MESSAGE]);
         }
       } catch (error) {
-        console.error("Cloud history loading error:", error);
+        console.error("Chat history loading error:", error);
 
         if (mounted) {
+          setMessages([WELCOME_MESSAGE]);
+
           Alert.alert(
-            "Chat history error",
+            "Chat history",
             error instanceof Error
               ? error.message
-              : "Unable to load your conversations."
+              : "Unable to load chat history."
           );
-          setMessages([WELCOME_MESSAGE]);
         }
       } finally {
-        if (mounted) {
-          setHistoryLoading(false);
-        }
+        if (mounted) setHistoryLoading(false);
       }
     };
 
@@ -195,33 +188,32 @@ export default function ChatScreen() {
     }
   }, [messages, loading]);
 
-  // --------------------------------------------------
-  // Refresh conversation list
-  // --------------------------------------------------
-
   const refreshConversations = async () => {
     const updated = await listChatConversations();
     setConversations(updated);
   };
 
-  // --------------------------------------------------
-  // Create a new chat
-  // --------------------------------------------------
+  const stopSpeaking = () => {
+    speechRequestId.current += 1;
+    Speech.stop();
+    setSpeakingMessageId(null);
+  };
 
+  // Create a new conversation.
   const startNewChat = async () => {
     if (loading || historyLoading) return;
 
     try {
       setHistoryLoading(true);
 
-      const newConversation = await createChatConversation("New Chat");
+      const created = await createChatConversation("New Chat");
 
       setConversations((previous) => [
-        newConversation,
-        ...previous.filter((item) => item.id !== newConversation.id),
+        created,
+        ...previous.filter((item) => item.id !== created.id),
       ]);
 
-      setActiveConversationId(newConversation.id);
+      setActiveConversationId(created.id);
       setMessages([WELCOME_MESSAGE]);
       setMessage("");
       setHistoryVisible(false);
@@ -229,17 +221,14 @@ export default function ChatScreen() {
     } catch (error) {
       Alert.alert(
         "New chat error",
-        error instanceof Error ? error.message : "Unable to create a new chat."
+        error instanceof Error ? error.message : "Unable to create chat."
       );
     } finally {
       setHistoryLoading(false);
     }
   };
 
-  // --------------------------------------------------
-  // Open an existing conversation
-  // --------------------------------------------------
-
+  // Open an existing conversation.
   const openConversation = async (conversation: ChatConversation) => {
     if (loading || historyLoading) return;
 
@@ -249,17 +238,7 @@ export default function ChatScreen() {
       const savedMessages = await listChatMessages(conversation.id);
 
       setActiveConversationId(conversation.id);
-
-      setMessages(
-        savedMessages.length > 0
-          ? savedMessages.map((item) => ({
-              id: item.id,
-              text: item.content,
-              sender: item.role === "user" ? "user" : "ai",
-            }))
-          : [WELCOME_MESSAGE]
-      );
-
+      setMessages(convertSavedMessages(savedMessages));
       setMessage("");
       setHistoryVisible(false);
       stopSpeaking();
@@ -273,10 +252,7 @@ export default function ChatScreen() {
     }
   };
 
-  // --------------------------------------------------
-  // Rename conversation
-  // --------------------------------------------------
-
+  // Rename conversation.
   const openRenameDialog = (conversation: ChatConversation) => {
     setConversationToRename(conversation.id);
     setRenameValue(conversation.title);
@@ -284,20 +260,20 @@ export default function ChatScreen() {
   };
 
   const saveConversationRename = async () => {
-    const cleanTitle = renameValue.trim();
+    const title = renameValue.trim();
 
-    if (!cleanTitle || !conversationToRename) {
+    if (!title || !conversationToRename) {
       Alert.alert("Invalid title", "Please enter a chat title.");
       return;
     }
 
     try {
-      await renameChatConversation(conversationToRename, cleanTitle);
+      await renameChatConversation(conversationToRename, title);
 
       setConversations((previous) =>
         previous.map((item) =>
           item.id === conversationToRename
-            ? { ...item, title: cleanTitle }
+            ? { ...item, title }
             : item
         )
       );
@@ -308,15 +284,12 @@ export default function ChatScreen() {
     } catch (error) {
       Alert.alert(
         "Rename error",
-        error instanceof Error ? error.message : "Unable to rename this chat."
+        error instanceof Error ? error.message : "Unable to rename chat."
       );
     }
   };
 
-  // --------------------------------------------------
-  // Delete conversation
-  // --------------------------------------------------
-
+  // Delete conversation.
   const performDeleteConversation = async (conversationId: string) => {
     try {
       await deleteChatConversation(conversationId);
@@ -326,25 +299,16 @@ export default function ChatScreen() {
 
       if (activeConversationId === conversationId) {
         if (remaining.length > 0) {
-          const nextConversation = remaining[0];
-          const savedMessages = await listChatMessages(nextConversation.id);
+          const next = remaining[0];
+          const savedMessages = await listChatMessages(next.id);
 
-          setActiveConversationId(nextConversation.id);
-
-          setMessages(
-            savedMessages.length > 0
-              ? savedMessages.map((item) => ({
-                  id: item.id,
-                  text: item.content,
-                  sender: item.role === "user" ? "user" : "ai",
-                }))
-              : [WELCOME_MESSAGE]
-          );
+          setActiveConversationId(next.id);
+          setMessages(convertSavedMessages(savedMessages));
         } else {
-          const newConversation = await createChatConversation("New Chat");
+          const created = await createChatConversation("New Chat");
 
-          setConversations([newConversation]);
-          setActiveConversationId(newConversation.id);
+          setConversations([created]);
+          setActiveConversationId(created.id);
           setMessages([WELCOME_MESSAGE]);
         }
       }
@@ -353,9 +317,7 @@ export default function ChatScreen() {
     } catch (error) {
       Alert.alert(
         "Delete error",
-        error instanceof Error
-          ? error.message
-          : "Unable to delete this conversation."
+        error instanceof Error ? error.message : "Unable to delete chat."
       );
     }
   };
@@ -375,14 +337,9 @@ export default function ChatScreen() {
     );
   };
 
-  // --------------------------------------------------
-  // Ensure an active conversation exists
-  // --------------------------------------------------
-
+  // Ensure a conversation exists before sending.
   const ensureActiveConversation = async (): Promise<string> => {
-    if (activeConversationId) {
-      return activeConversationId;
-    }
+    if (activeConversationId) return activeConversationId;
 
     const created = await createChatConversation("New Chat");
 
@@ -392,10 +349,7 @@ export default function ChatScreen() {
     return created.id;
   };
 
-  // --------------------------------------------------
-  // Send text, image or audio
-  // --------------------------------------------------
-
+  // Send a text or image message.
   const sendMessage = async (
     customMessage?: string,
     media?: MediaData,
@@ -422,47 +376,45 @@ export default function ChatScreen() {
     try {
       const conversationId = await ensureActiveConversation();
 
-      // Save user message to Supabase cloud history.
+      // Save user message locally first.
       await addCloudChatMessage(
         conversationId,
         "user",
-        userMessage.text
+        userMessage.text,
+        imageUri
       );
 
-      // Keep local SQLite history for compatibility.
-      await saveChatMessage("user", userMessage.text, imageUri);
-
-      // Automatically name a new conversation from its first message.
-      const currentConversation = conversations.find(
+      // Automatically name the conversation.
+      const current = conversations.find(
         (item) => item.id === conversationId
       );
 
-      if (
-        !currentConversation ||
-        currentConversation.title === "New Chat"
-      ) {
-        const automaticTitle =
+      if (!current || current.title === "New Chat") {
+        const title =
           userMessage.text.length > 45
             ? `${userMessage.text.slice(0, 45).trim()}...`
             : userMessage.text;
 
-        if (automaticTitle) {
-          await renameChatConversation(conversationId, automaticTitle);
+        if (title) {
+          await renameChatConversation(conversationId, title);
 
           setConversations((previous) =>
             previous.map((item) =>
               item.id === conversationId
-                ? { ...item, title: automaticTitle }
+                ? { ...item, title }
                 : item
             )
           );
         }
       }
 
+      // AI generation requires an authenticated online session.
       const session = await getSupabaseSession();
 
       if (!session?.access_token) {
-        throw new Error("Please log in again.");
+        throw new Error(
+          "Your message has been saved on this device. Connect to the internet and log in again to receive an AI response."
+        );
       }
 
       const response = await fetch(`${BACKEND_URL}/chat`, {
@@ -472,9 +424,9 @@ export default function ChatScreen() {
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
-          message: `${trimmedMessage}
+          message: `${userMessage.text}
 
-Please format your answer clearly using Markdown when appropriate: use descriptive headings, short paragraphs, bullet points or numbered steps, bold key terms, and fenced code blocks for programming examples. Keep simple answers concise and avoid unnecessary headings.`,
+Please format your answer clearly using Markdown when appropriate. Use descriptive headings, short paragraphs, bullet points or numbered steps, bold key terms, and fenced code blocks for programming examples. Keep simple answers concise.`,
           imageBase64: media?.imageBase64,
           imageMimeType: media?.imageMimeType,
         }),
@@ -483,10 +435,12 @@ Please format your answer clearly using Markdown when appropriate: use descripti
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Something went wrong.");
+        throw new Error(
+          data.error || "Something went wrong while contacting AI Mentor."
+        );
       }
 
-      if (typeof data.reply !== "string") {
+      if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("AI returned an invalid response.");
       }
 
@@ -498,14 +452,12 @@ Please format your answer clearly using Markdown when appropriate: use descripti
 
       setMessages((previous) => [...previous, aiMessage]);
 
-      // Save AI response to cloud and local history.
+      // Save AI response locally first.
       await addCloudChatMessage(
         conversationId,
         "assistant",
         aiMessage.text
       );
-
-      await saveChatMessage("assistant", aiMessage.text);
 
       await refreshConversations();
     } catch (error) {
@@ -516,22 +468,21 @@ Please format your answer clearly using Markdown when appropriate: use descripti
           ? error.message
           : "Sorry, I couldn't connect to the AI server.";
 
-      const errorMessage: Message = {
-        id: `error-${Date.now()}`,
-        text: errorText,
-        sender: "ai",
-      };
-
-      setMessages((previous) => [...previous, errorMessage]);
+      // Error is displayed but is not saved as an AI message.
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: `error-${Date.now()}`,
+          text: errorText,
+          sender: "ai",
+        },
+      ]);
     } finally {
       setLoading(false);
     }
   };
 
-  // --------------------------------------------------
-  // Camera
-  // --------------------------------------------------
-
+  // Camera permission and opening.
   const openCamera = async () => {
     try {
       if (!cameraPermission?.granted) {
@@ -553,6 +504,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     }
   };
 
+  // Capture and send photo.
   const capturePhoto = async () => {
     if (!cameraRef.current || !cameraReady || loading) return;
 
@@ -569,7 +521,8 @@ Please format your answer clearly using Markdown when appropriate: use descripti
       let savedImageUri = photo.uri;
 
       if (FileSystem.documentDirectory) {
-        const destination = `${FileSystem.documentDirectory}chat-photo-${Date.now()}.jpg`;
+        const destination =
+          `${FileSystem.documentDirectory}chat-photo-${Date.now()}.jpg`;
 
         await FileSystem.copyAsync({
           from: photo.uri,
@@ -592,17 +545,12 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     } catch (error) {
       Alert.alert(
         "Photo error",
-        error instanceof Error
-          ? error.message
-          : "Unable to capture this photo."
+        error instanceof Error ? error.message : "Unable to capture photo."
       );
     }
   };
 
-  // --------------------------------------------------
-  // Voice recording
-  // --------------------------------------------------
-
+  // Start voice recording.
   const startRecording = async () => {
     if (loading) return;
 
@@ -637,6 +585,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     }
   };
 
+  // Stop recording, transcribe, and send the transcript.
   const stopRecording = async () => {
     try {
       await audioRecorder.stop();
@@ -728,19 +677,9 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     }
   };
 
-  // --------------------------------------------------
-  // AI voice response
-  // --------------------------------------------------
-
-  const stopSpeaking = () => {
-    speechRequestId.current += 1;
-    Speech.stop();
-    setSpeakingMessageId(null);
-  };
-
+  // AI speech playback.
   const speakMessage = (item: Message) => {
     speechRequestId.current += 1;
-
     const requestId = speechRequestId.current;
 
     Speech.stop();
@@ -777,10 +716,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     };
   }, []);
 
-  // --------------------------------------------------
-  // Render message
-  // --------------------------------------------------
-
+  // Render an individual message.
   const renderMessage = ({ item }: { item: Message }) => {
     const isUser = item.sender === "user";
 
@@ -835,23 +771,17 @@ Please format your answer clearly using Markdown when appropriate: use descripti
             </Text>
           ) : (
             <View style={styles.aiFormattedContent}>
-              {renderAIContent(item.text, styles, colors.text)}
+              {renderAIContent(item.text, styles)}
             </View>
           )}
 
-          {!isUser && (
+          {!isUser && !item.id.startsWith("error-") && (
             <Pressable
               style={styles.speakButton}
               onPress={() =>
                 speakingMessageId === item.id
                   ? stopSpeaking()
                   : speakMessage(item)
-              }
-              accessibilityRole="button"
-              accessibilityLabel={
-                speakingMessageId === item.id
-                  ? "Stop speaking"
-                  : "Listen to AI response"
               }
             >
               <Text style={styles.speakText}>
@@ -860,8 +790,9 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                   : "🔊 Listen"}
               </Text>
             </Pressable>
-          )}    
-                {!isUser &&
+          )}
+
+          {!isUser &&
             item.id !== "welcome" &&
             !item.id.startsWith("error-") && (
               <ChatLessonActions content={item.text} />
@@ -871,9 +802,9 @@ Please format your answer clearly using Markdown when appropriate: use descripti
     );
   };
 
-  // --------------------------------------------------
-  // Main UI
-  // --------------------------------------------------
+  const activeTitle =
+    conversations.find((item) => item.id === activeConversationId)?.title ??
+    "New Chat";
 
   return (
     <>
@@ -904,11 +835,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                 onPress={() => setHistoryVisible(true)}
                 accessibilityLabel="Chat history"
               >
-                <Ionicons
-                  name="time-outline"
-                  size={22}
-                  color="#FFFFFF"
-                />
+                <Ionicons name="time-outline" size={22} color="#FFFFFF" />
               </Pressable>
 
               <Pressable
@@ -917,30 +844,24 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                 disabled={loading || historyLoading}
                 accessibilityLabel="Start a new chat"
               >
-                <Ionicons
-                  name="add"
-                  size={25}
-                  color="#FFFFFF"
-                />
+                <Ionicons name="add" size={25} color="#FFFFFF" />
               </Pressable>
             </View>
           </View>
 
           <View style={styles.headerBottom}>
-            <Text style={styles.headerBottomTitle}>
-              {conversations.find(
-                (item) => item.id === activeConversationId
-              )?.title ?? "New Chat"}
+            <Text style={styles.headerBottomTitle} numberOfLines={1}>
+              {activeTitle}
             </Text>
 
             <View style={styles.statusBadge}>
               <View style={styles.statusDot} />
-              <Text style={styles.statusText}>Online</Text>
+              <Text style={styles.statusText}>Local history</Text>
             </View>
           </View>
         </View>
 
-        {/* Chat messages */}
+        {/* Messages */}
         <FlatList
           ref={listRef}
           data={messages}
@@ -973,7 +894,6 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                       <Text style={styles.quickIcon}>
                         {prompt.icon}
                       </Text>
-
                       <Text style={styles.quickText}>
                         {prompt.title}
                       </Text>
@@ -993,11 +913,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
             </View>
 
             <View style={styles.thinkingBox}>
-              <ActivityIndicator
-                size="small"
-                color={colors.primary}
-              />
-
+              <ActivityIndicator size="small" color={colors.primary} />
               <Text style={styles.loadingText}>
                 AI Mentor is thinking...
               </Text>
@@ -1005,7 +921,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
           </View>
         )}
 
-        {/* Message input */}
+        {/* Input */}
         <View style={styles.inputArea}>
           <View style={styles.inputContainer}>
             <TextInput
@@ -1046,11 +962,10 @@ Please format your answer clearly using Markdown when appropriate: use descripti
             </Pressable>
 
             <Pressable
-              style={({ pressed }) => [
+              style={[
                 styles.sendButton,
                 (!message.trim() || loading || recording) &&
                   styles.disabledButton,
-                pressed && styles.sendPressed,
               ]}
               onPress={() => sendMessage()}
               disabled={!message.trim() || loading || recording}
@@ -1075,10 +990,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
         </View>
       </KeyboardAvoidingView>
 
-      {/* --------------------------------------------- */}
-      {/* Chat history modal */}
-      {/* --------------------------------------------- */}
-
+      {/* History modal */}
       <Modal
         visible={historyVisible}
         animationType="slide"
@@ -1091,7 +1003,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
               <View>
                 <Text style={styles.modalTitle}>Chat history</Text>
                 <Text style={styles.modalSubtitle}>
-                  Your conversations are synced to your account.
+                  Saved on this device and synced when online.
                 </Text>
               </View>
 
@@ -1099,11 +1011,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                 style={styles.modalCloseButton}
                 onPress={() => setHistoryVisible(false)}
               >
-                <Ionicons
-                  name="close"
-                  size={23}
-                  color={colors.text}
-                />
+                <Ionicons name="close" size={23} color={colors.text} />
               </Pressable>
             </View>
 
@@ -1112,7 +1020,11 @@ Please format your answer clearly using Markdown when appropriate: use descripti
               onPress={startNewChat}
               disabled={historyLoading || loading}
             >
-              <Ionicons name="add-circle-outline" size={21} color="#FFFFFF" />
+              <Ionicons
+                name="add-circle-outline"
+                size={21}
+                color="#FFFFFF"
+              />
               <Text style={styles.newChatButtonText}>New Chat</Text>
             </Pressable>
 
@@ -1138,75 +1050,69 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                     No conversations yet.
                   </Text>
                 }
-                renderItem={({ item }) => {
-                  const isActive = item.id === activeConversationId;
+                renderItem={({ item }) => (
+                  <Pressable
+                    style={[
+                      styles.historyItem,
+                      item.id === activeConversationId &&
+                        styles.historyItemActive,
+                    ]}
+                    onPress={() => openConversation(item)}
+                    disabled={loading}
+                  >
+                    <View style={styles.historyItemIcon}>
+                      <Ionicons
+                        name="chatbubble-outline"
+                        size={19}
+                        color={colors.primary}
+                      />
+                    </View>
 
-                  return (
+                    <View style={styles.historyItemContent}>
+                      <Text
+                        style={styles.historyItemTitle}
+                        numberOfLines={1}
+                      >
+                        {item.title}
+                      </Text>
+
+                      <Text style={styles.historyItemDate}>
+                        {new Date(item.updated_at).toLocaleDateString()}
+                      </Text>
+                    </View>
+
                     <Pressable
-                      style={[
-                        styles.historyItem,
-                        isActive && styles.historyItemActive,
-                      ]}
-                      onPress={() => openConversation(item)}
-                      disabled={loading}
+                      style={styles.historyAction}
+                      onPress={() => openRenameDialog(item)}
+                      accessibilityLabel="Rename conversation"
                     >
-                      <View style={styles.historyItemIcon}>
-                        <Ionicons
-                          name="chatbubble-outline"
-                          size={19}
-                          color={colors.primary}
-                        />
-                      </View>
-
-                      <View style={styles.historyItemContent}>
-                        <Text
-                          style={styles.historyItemTitle}
-                          numberOfLines={1}
-                        >
-                          {item.title}
-                        </Text>
-
-                        <Text style={styles.historyItemDate}>
-                          {new Date(item.updated_at).toLocaleDateString()}
-                        </Text>
-                      </View>
-
-                      <Pressable
-                        style={styles.historyAction}
-                        onPress={() => openRenameDialog(item)}
-                        accessibilityLabel="Rename conversation"
-                      >
-                        <Ionicons
-                          name="pencil-outline"
-                          size={18}
-                          color={colors.textSecondary}
-                        />
-                      </Pressable>
-
-                      <Pressable
-                        style={styles.historyAction}
-                        onPress={() => confirmDeleteConversation(item)}
-                        accessibilityLabel="Delete conversation"
-                      >
-                        <Ionicons
-                          name="trash-outline"
-                          size={18}
-                          color="#DC2626"
-                        />
-                      </Pressable>
+                      <Ionicons
+                        name="pencil-outline"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
                     </Pressable>
-                  );
-                }}
+
+                    <Pressable
+                      style={styles.historyAction}
+                      onPress={() => confirmDeleteConversation(item)}
+                      accessibilityLabel="Delete conversation"
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={18}
+                        color="#DC2626"
+                      />
+                    </Pressable>
+                  </Pressable>
+                )}
               />
             )}
           </View>
         </View>
       </Modal>
 
-      {/* --------------------------------------------- */}
-      {/* Rename conversation modal */}
-      {/* --------------------------------------------- */}
-
+      {/* Rename modal */}
       <Modal
         visible={renameVisible}
         transparent
@@ -1216,7 +1122,6 @@ Please format your answer clearly using Markdown when appropriate: use descripti
         <View style={styles.modalOverlay}>
           <View style={styles.renamePanel}>
             <Text style={styles.modalTitle}>Rename chat</Text>
-
             <Text style={styles.modalSubtitle}>
               Give this conversation a name.
             </Text>
@@ -1250,7 +1155,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
         </View>
       </Modal>
 
-      {/* Camera screen */}
+      {/* Camera modal */}
       <Modal
         visible={cameraVisible}
         animationType="slide"
@@ -1288,7 +1193,7 @@ Please format your answer clearly using Markdown when appropriate: use descripti
                 !cameraReady && styles.disabledButton,
               ]}
               onPress={capturePhoto}
-              disabled={!cameraReady}
+              disabled={!cameraReady || loading}
             >
               <View style={styles.captureInner} />
             </Pressable>
@@ -1303,21 +1208,18 @@ Please format your answer clearly using Markdown when appropriate: use descripti
   );
 }
 
-// --------------------------------------------------
-// Inline Markdown formatting
-// --------------------------------------------------
-
+// Inline Markdown formatting.
 function renderInlineMarkdown(
   text: string,
   styles: ReturnType<typeof createStyles>
 ) {
   const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
-  const pieces = text.split(tokenPattern).filter((piece) => piece.length > 0);
+  const pieces = text.split(tokenPattern).filter(Boolean);
 
   return pieces.map((piece, index) => {
     if (piece.startsWith("**") && piece.endsWith("**")) {
       return (
-        <Text key={`bold-${index}`} style={{ fontWeight: "800" }}>
+        <Text key={index} style={{ fontWeight: "800" }}>
           {piece.slice(2, -2)}
         </Text>
       );
@@ -1325,7 +1227,7 @@ function renderInlineMarkdown(
 
     if (piece.startsWith("`") && piece.endsWith("`")) {
       return (
-        <Text key={`code-${index}`} style={styles.aiInlineCode}>
+        <Text key={index} style={styles.aiInlineCode}>
           {piece.slice(1, -1)}
         </Text>
       );
@@ -1333,24 +1235,20 @@ function renderInlineMarkdown(
 
     if (piece.startsWith("*") && piece.endsWith("*")) {
       return (
-        <Text key={`italic-${index}`} style={{ fontStyle: "italic" }}>
+        <Text key={index} style={{ fontStyle: "italic" }}>
           {piece.slice(1, -1)}
         </Text>
       );
     }
 
-    return <Text key={`plain-${index}`}>{piece}</Text>;
+    return <Text key={index}>{piece}</Text>;
   });
 }
 
-// --------------------------------------------------
-// AI Markdown renderer
-// --------------------------------------------------
-
+// Markdown renderer.
 function renderAIContent(
   content: string,
-  styles: ReturnType<typeof createStyles>,
-  textColor: string
+  styles: ReturnType<typeof createStyles>
 ) {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
 
@@ -1375,7 +1273,7 @@ function renderAIContent(
 
   const flushCode = () => {
     blocks.push(
-      <View key={`codeblock-${blocks.length}`} style={styles.aiCodeBlock}>
+      <View key={`code-${blocks.length}`} style={styles.aiCodeBlock}>
         <Text selectable style={styles.aiCodeText}>
           {codeLines.join("\n")}
         </Text>
@@ -1415,7 +1313,7 @@ function renderAIContent(
       flushParagraph();
 
       blocks.push(
-        <View key={`hr-${blocks.length}`} style={styles.aiDivider} />
+        <View key={`divider-${blocks.length}`} style={styles.aiDivider} />
       );
 
       return;
@@ -1443,7 +1341,7 @@ function renderAIContent(
     }
 
     const bullet = line.match(/^[-*•]\s+(.+)$/);
-    const numbered = line.match(/^\d+[.)]\s+(.+)$/);
+    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
 
     if (bullet || numbered) {
       flushParagraph();
@@ -1451,14 +1349,12 @@ function renderAIContent(
       blocks.push(
         <View key={`list-${blocks.length}`} style={styles.aiListRow}>
           <Text style={styles.aiBullet}>
-            {numbered
-              ? `${numbered[0].match(/^\d+/)?.[0]}.`
-              : "•"}
+            {numbered ? `${numbered[1]}.` : "•"}
           </Text>
 
           <Text style={styles.aiListText}>
             {renderInlineMarkdown(
-              bullet?.[1] ?? numbered?.[1] ?? line,
+              bullet?.[1] ?? numbered?.[2] ?? line,
               styles
             )}
           </Text>
@@ -1486,17 +1382,10 @@ function renderAIContent(
   if (inCode) flushCode();
   flushParagraph();
 
-  if (blocks.length === 0) {
-    return <Text style={{ color: textColor }}>{content}</Text>;
-  }
-
   return <>{blocks}</>;
 }
 
-// --------------------------------------------------
-// Styles
-// --------------------------------------------------
-
+// Styles.
 function createStyles(
   colors: typeof import("../constants/theme").lightTheme.colors
 ) {
@@ -1505,7 +1394,6 @@ function createStyles(
       flex: 1,
       backgroundColor: colors.background,
     },
-
     header: {
       paddingTop: 58,
       paddingBottom: 14,
@@ -1514,19 +1402,16 @@ function createStyles(
       borderBottomLeftRadius: 24,
       borderBottomRightRadius: 24,
     },
-
     headerTop: {
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
     },
-
     headerTitleContainer: {
       flexDirection: "row",
       alignItems: "center",
       flex: 1,
     },
-
     headerLogo: {
       width: 43,
       height: 43,
@@ -1536,31 +1421,26 @@ function createStyles(
       alignItems: "center",
       marginRight: 11,
     },
-
     headerLogoText: {
       fontSize: 15,
       fontWeight: "900",
       color: colors.primaryDark,
     },
-
     headerTitle: {
       fontSize: 23,
       fontWeight: "900",
       color: "#FFFFFF",
     },
-
     headerSubtitle: {
       marginTop: 4,
       fontSize: 11,
       color: "#E9DDFF",
     },
-
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
     },
-
     headerActionButton: {
       width: 38,
       height: 38,
@@ -1569,14 +1449,12 @@ function createStyles(
       justifyContent: "center",
       alignItems: "center",
     },
-
     headerBottom: {
       marginTop: 12,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
     },
-
     headerBottomTitle: {
       color: "#FFFFFF",
       fontSize: 12,
@@ -1584,7 +1462,6 @@ function createStyles(
       flex: 1,
       marginRight: 8,
     },
-
     statusBadge: {
       flexDirection: "row",
       alignItems: "center",
@@ -1593,7 +1470,6 @@ function createStyles(
       paddingVertical: 7,
       borderRadius: 20,
     },
-
     statusDot: {
       width: 8,
       height: 8,
@@ -1601,38 +1477,32 @@ function createStyles(
       backgroundColor: "#22C55E",
       marginRight: 6,
     },
-
     statusText: {
       fontSize: 10,
       fontWeight: "800",
       color: "#166534",
     },
-
     messagesContainer: {
       padding: 16,
       paddingBottom: 20,
     },
-
     quickTitle: {
       fontSize: 20,
       fontWeight: "900",
       color: colors.text,
       marginBottom: 5,
     },
-
     quickSubtitle: {
       fontSize: 12,
       color: colors.textSecondary,
       marginBottom: 14,
     },
-
     quickGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
       justifyContent: "space-between",
       marginBottom: 20,
     },
-
     quickCard: {
       width: "48%",
       backgroundColor: colors.surface,
@@ -1642,36 +1512,29 @@ function createStyles(
       borderWidth: 1,
       borderColor: colors.border,
     },
-
     pressedCard: {
       opacity: 0.75,
     },
-
     quickIcon: {
       fontSize: 23,
       marginBottom: 8,
     },
-
     quickText: {
       fontSize: 12,
       fontWeight: "800",
       color: colors.text,
     },
-
     messageRow: {
       flexDirection: "row",
       marginBottom: 14,
       alignItems: "flex-end",
     },
-
     aiRow: {
       justifyContent: "flex-start",
     },
-
     userRow: {
       justifyContent: "flex-end",
     },
-
     aiAvatar: {
       width: 34,
       height: 34,
@@ -1681,25 +1544,21 @@ function createStyles(
       alignItems: "center",
       marginRight: 8,
     },
-
     aiAvatarText: {
       color: "#FFFFFF",
       fontSize: 11,
       fontWeight: "900",
     },
-
     messageBubble: {
       maxWidth: "78%",
       paddingHorizontal: 15,
       paddingVertical: 12,
       borderRadius: 18,
     },
-
     userBubble: {
       backgroundColor: colors.primary,
       borderBottomRightRadius: 5,
     },
-
     aiBubble: {
       backgroundColor: colors.surface,
       borderBottomLeftRadius: 5,
@@ -1709,11 +1568,9 @@ function createStyles(
       paddingHorizontal: 16,
       paddingVertical: 15,
     },
-
     aiFormattedContent: {
       width: "100%",
     },
-
     aiHeading: {
       color: colors.text,
       fontSize: 19,
@@ -1722,7 +1579,6 @@ function createStyles(
       marginTop: 5,
       marginBottom: 9,
     },
-
     aiSubheading: {
       color: colors.text,
       fontSize: 16,
@@ -1731,21 +1587,18 @@ function createStyles(
       marginTop: 11,
       marginBottom: 6,
     },
-
     aiParagraph: {
       color: colors.text,
       fontSize: 14,
       lineHeight: 22,
       marginBottom: 9,
     },
-
     aiListRow: {
       flexDirection: "row",
       alignItems: "flex-start",
       marginBottom: 7,
       paddingLeft: 2,
     },
-
     aiBullet: {
       color: colors.primary,
       fontSize: 15,
@@ -1753,14 +1606,12 @@ function createStyles(
       fontWeight: "900",
       marginRight: 8,
     },
-
     aiListText: {
       color: colors.text,
       fontSize: 14,
       lineHeight: 22,
       flex: 1,
     },
-
     aiCodeBlock: {
       backgroundColor: colors.background,
       borderWidth: 1,
@@ -1770,21 +1621,18 @@ function createStyles(
       marginTop: 4,
       marginBottom: 11,
     },
-
     aiCodeText: {
       color: colors.text,
       fontSize: 12,
       lineHeight: 19,
       fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     },
-
     aiInlineCode: {
       color: colors.primary,
       backgroundColor: colors.background,
       fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
       fontSize: 12,
     },
-
     aiQuote: {
       color: colors.textSecondary,
       fontSize: 13,
@@ -1794,20 +1642,17 @@ function createStyles(
       paddingLeft: 10,
       marginBottom: 10,
     },
-
     aiDivider: {
       height: 1,
       backgroundColor: colors.border,
       marginVertical: 10,
     },
-
     voiceTranscriptLabel: {
       flexDirection: "row",
       alignItems: "center",
       marginBottom: 6,
       gap: 5,
     },
-
     voiceTranscriptText: {
       color: colors.primary,
       fontSize: 10,
@@ -1815,7 +1660,6 @@ function createStyles(
       textTransform: "uppercase",
       letterSpacing: 0.5,
     },
-
     messageImage: {
       width: 230,
       height: 180,
@@ -1823,16 +1667,13 @@ function createStyles(
       marginBottom: 9,
       backgroundColor: colors.border,
     },
-
     messageText: {
       fontSize: 14,
       lineHeight: 22,
     },
-
     userText: {
       color: "#FFFFFF",
     },
-
     speakButton: {
       marginTop: 9,
       paddingTop: 7,
@@ -1840,20 +1681,17 @@ function createStyles(
       borderTopColor: colors.border,
       alignSelf: "flex-start",
     },
-
     speakText: {
       fontSize: 12,
       fontWeight: "700",
       color: colors.primary,
     },
-
     loadingContainer: {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 16,
       paddingBottom: 8,
     },
-
     loadingAvatar: {
       width: 32,
       height: 32,
@@ -1863,13 +1701,11 @@ function createStyles(
       alignItems: "center",
       marginRight: 8,
     },
-
     loadingAvatarText: {
       color: "#FFFFFF",
       fontSize: 10,
       fontWeight: "900",
     },
-
     thinkingBox: {
       flexDirection: "row",
       alignItems: "center",
@@ -1880,13 +1716,11 @@ function createStyles(
       borderWidth: 1,
       borderColor: colors.border,
     },
-
     loadingText: {
       marginLeft: 8,
       fontSize: 12,
       color: colors.textSecondary,
     },
-
     inputArea: {
       backgroundColor: colors.surface,
       borderTopWidth: 1,
@@ -1895,12 +1729,10 @@ function createStyles(
       paddingTop: 10,
       paddingBottom: 12,
     },
-
     inputContainer: {
       flexDirection: "row",
       alignItems: "flex-end",
     },
-
     input: {
       flex: 1,
       minHeight: 48,
@@ -1913,7 +1745,6 @@ function createStyles(
       color: colors.text,
       marginRight: 5,
     },
-
     toolButton: {
       width: 44,
       height: 46,
@@ -1925,12 +1756,10 @@ function createStyles(
       borderWidth: 1,
       borderColor: colors.border,
     },
-
     recordingButton: {
       backgroundColor: "#FEE2E2",
       borderColor: "#EF4444",
     },
-
     sendButton: {
       width: 46,
       height: 46,
@@ -1939,22 +1768,15 @@ function createStyles(
       justifyContent: "center",
       alignItems: "center",
     },
-
     disabledButton: {
       opacity: 0.4,
     },
-
-    sendPressed: {
-      opacity: 0.75,
-    },
-
     inputHint: {
       textAlign: "center",
       marginTop: 7,
       fontSize: 9,
       color: colors.textMuted,
     },
-
     recordingHint: {
       textAlign: "center",
       marginTop: 5,
@@ -1962,8 +1784,6 @@ function createStyles(
       color: "#DC2626",
       fontWeight: "700",
     },
-
-    // History modal
     modalOverlay: {
       flex: 1,
       backgroundColor: "rgba(0,0,0,0.48)",
@@ -1971,7 +1791,6 @@ function createStyles(
       alignItems: "center",
       padding: 16,
     },
-
     historyPanel: {
       width: "100%",
       height: "82%",
@@ -1979,26 +1798,22 @@ function createStyles(
       borderRadius: 22,
       padding: 18,
     },
-
     modalHeader: {
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
       marginBottom: 18,
     },
-
     modalTitle: {
       fontSize: 21,
       fontWeight: "900",
       color: colors.text,
     },
-
     modalSubtitle: {
       fontSize: 11,
       color: colors.textSecondary,
       marginTop: 4,
     },
-
     modalCloseButton: {
       width: 38,
       height: 38,
@@ -2007,7 +1822,6 @@ function createStyles(
       alignItems: "center",
       justifyContent: "center",
     },
-
     newChatButton: {
       flexDirection: "row",
       alignItems: "center",
@@ -2017,13 +1831,11 @@ function createStyles(
       borderRadius: 13,
       gap: 8,
     },
-
     newChatButtonText: {
       color: "#FFFFFF",
       fontSize: 14,
       fontWeight: "800",
     },
-
     historySectionTitle: {
       color: colors.text,
       fontSize: 14,
@@ -2031,11 +1843,9 @@ function createStyles(
       marginTop: 22,
       marginBottom: 10,
     },
-
     historyList: {
       paddingBottom: 20,
     },
-
     historyItem: {
       flexDirection: "row",
       alignItems: "center",
@@ -2046,12 +1856,10 @@ function createStyles(
       backgroundColor: colors.surface,
       marginBottom: 9,
     },
-
     historyItemActive: {
       borderColor: colors.primary,
       backgroundColor: colors.input,
     },
-
     historyItemIcon: {
       width: 36,
       height: 36,
@@ -2061,52 +1869,43 @@ function createStyles(
       justifyContent: "center",
       marginRight: 10,
     },
-
     historyItemContent: {
       flex: 1,
       marginRight: 5,
     },
-
     historyItemTitle: {
       color: colors.text,
       fontSize: 13,
       fontWeight: "800",
     },
-
     historyItemDate: {
       color: colors.textMuted,
       fontSize: 10,
       marginTop: 4,
     },
-
     historyAction: {
       width: 34,
       height: 36,
       alignItems: "center",
       justifyContent: "center",
     },
-
     historyLoading: {
       padding: 25,
       alignItems: "center",
       gap: 10,
     },
-
     historyEmptyText: {
       color: colors.textSecondary,
       fontSize: 12,
       textAlign: "center",
       padding: 18,
     },
-
-    // Rename modal
     renamePanel: {
       width: "100%",
       backgroundColor: colors.background,
       borderRadius: 20,
       padding: 20,
     },
-
     renameInput: {
       backgroundColor: colors.input,
       borderWidth: 1,
@@ -2118,50 +1917,41 @@ function createStyles(
       color: colors.text,
       fontSize: 14,
     },
-
     renameActions: {
       flexDirection: "row",
       justifyContent: "flex-end",
       marginTop: 18,
       gap: 10,
     },
-
     cancelButton: {
       paddingHorizontal: 17,
       paddingVertical: 11,
       borderRadius: 11,
       backgroundColor: colors.surface,
     },
-
     cancelButtonText: {
       color: colors.text,
       fontSize: 13,
       fontWeight: "700",
     },
-
     saveRenameButton: {
       paddingHorizontal: 20,
       paddingVertical: 11,
       borderRadius: 11,
       backgroundColor: colors.primary,
     },
-
     saveRenameText: {
       color: "#FFFFFF",
       fontSize: 13,
       fontWeight: "800",
     },
-
-    // Camera
     cameraContainer: {
       flex: 1,
       backgroundColor: "#000000",
     },
-
     camera: {
       flex: 1,
     },
-
     cameraHeader: {
       position: "absolute",
       top: 55,
@@ -2171,14 +1961,12 @@ function createStyles(
       justifyContent: "space-between",
       alignItems: "center",
     },
-
     cameraTitle: {
       color: "#FFFFFF",
       fontSize: 16,
       fontWeight: "800",
       flex: 1,
     },
-
     cameraClose: {
       width: 40,
       height: 40,
@@ -2188,13 +1976,11 @@ function createStyles(
       justifyContent: "center",
       marginLeft: 10,
     },
-
     cameraCloseText: {
       color: "#FFFFFF",
       fontSize: 21,
       fontWeight: "800",
     },
-
     cameraBottom: {
       position: "absolute",
       bottom: 35,
@@ -2202,14 +1988,12 @@ function createStyles(
       right: 20,
       alignItems: "center",
     },
-
     cameraHint: {
       color: "#FFFFFF",
       fontSize: 12,
       textAlign: "center",
       marginBottom: 15,
     },
-
     captureButton: {
       width: 76,
       height: 76,
@@ -2220,7 +2004,6 @@ function createStyles(
       alignItems: "center",
       marginBottom: 14,
     },
-
     captureInner: {
       width: 58,
       height: 58,

@@ -1,4 +1,8 @@
 
+import {
+  removeCachedUserId,
+  saveCachedUserId,
+} from "./authStorage";
 import { supabase } from "./supabase";
 
 // Register a new user
@@ -19,6 +23,10 @@ export async function signUpWithSupabase(
 
   if (error) {
     throw error;
+  }
+
+  if (data.session?.user.id) {
+    await saveCachedUserId(data.session.user.id);
   }
 
   return data;
@@ -50,16 +58,22 @@ export async function signInWithSupabase(
     throw new Error("Supabase login did not return a session.");
   }
 
+  await saveCachedUserId(data.session.user.id);
+
   return data.session;
 }
 
-// Log out the current user
+// Log out the current device
 export async function signOutWithSupabase() {
-  const { error } = await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut({
+    scope: "local",
+  });
 
   if (error) {
     throw error;
   }
+
+  await removeCachedUserId();
 }
 
 // Restore the current session

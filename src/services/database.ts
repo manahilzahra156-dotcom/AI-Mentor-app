@@ -263,6 +263,34 @@ export async function initializeDatabase(): Promise<void> {
       questions_answered INTEGER NOT NULL DEFAULT 0,
       study_minutes INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS local_chat_conversations (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT 'New Chat',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  sync_status TEXT NOT NULL DEFAULT 'pending',
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS local_chat_messages (
+  id TEXT PRIMARY KEY NOT NULL,
+  conversation_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  image_uri TEXT,
+  sync_status TEXT NOT NULL DEFAULT 'pending',
+  FOREIGN KEY (conversation_id)
+    REFERENCES local_chat_conversations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_local_chat_user
+  ON local_chat_conversations(user_id, updated_at);
+
+CREATE INDEX IF NOT EXISTS idx_local_chat_messages
+  ON local_chat_messages(conversation_id, created_at);
         CREATE TABLE IF NOT EXISTS assessments (
       id TEXT PRIMARY KEY NOT NULL,
       kind TEXT NOT NULL CHECK(kind IN ('quiz', 'assignment')),

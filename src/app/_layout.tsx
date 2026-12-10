@@ -1,4 +1,5 @@
 
+import * as Network from "expo-network";
 import { Stack, router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -7,6 +8,10 @@ import {
   View,
 } from "react-native";
 
+import {
+  getCachedUserId,
+  saveCachedUserId,
+} from "../services/authStorage";
 import { getSupabaseSession } from "../services/supabaseAuth";
 
 import {
@@ -29,7 +34,7 @@ function AppNavigator() {
     let isMounted = true;
 
     const checkAuthentication = async () => {
-      // Initialize the local SQLite database.
+      // Initialize local SQLite database first.
       try {
         await initializeDatabase();
         console.log("Local SQLite database initialized.");
@@ -51,22 +56,66 @@ function AppNavigator() {
         console.error("Database initialization failed:", error);
       }
 
-      // Check the Supabase authentication session.
       try {
         const session = await getSupabaseSession();
 
         if (!isMounted) return;
 
-        if (session) {
+        if (session?.user?.id) {
+          await saveCachedUserId(session.user.id);
+
+          if (!isMounted) return;
+
+          console.log("Online authentication session restored.");
+          router.replace("/(tabs)");
+          return;
+        }
+
+        // No active session: offline access requires a previously
+        // authenticated account and confirmed lack of internet.
+        const networkState = await Network.getNetworkStateAsync();
+
+        const isOffline =
+          networkState.isConnected === false ||
+          networkState.isInternetReachable === false;
+
+        const cachedUserId = await getCachedUserId();
+
+        if (!isMounted) return;
+
+        if (isOffline && cachedUserId) {
+          console.log("Opening previously authenticated offline workspace.");
           router.replace("/(tabs)");
         } else {
+          console.log("No valid online session. Login required.");
           router.replace("/login");
         }
       } catch (error) {
         console.error("Authentication check failed:", error);
 
-        if (isMounted) {
-          router.replace("/login");
+        try {
+          const networkState = await Network.getNetworkStateAsync();
+
+          const isOffline =
+            networkState.isConnected === false ||
+            networkState.isInternetReachable === false;
+
+          const cachedUserId = await getCachedUserId();
+
+          if (!isMounted) return;
+
+          if (isOffline && cachedUserId) {
+            console.log("Opening cached offline workspace.");
+            router.replace("/(tabs)");
+          } else {
+            router.replace("/login");
+          }
+        } catch (offlineError) {
+          console.error("Offline authentication check failed:", offlineError);
+
+          if (isMounted) {
+            router.replace("/login");
+          }
         }
       } finally {
         if (isMounted) {
@@ -84,7 +133,6 @@ function AppNavigator() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      {/* Keep the Stack mounted before navigating. */}
       <Stack
         screenOptions={{
           headerShown: false,
@@ -98,7 +146,6 @@ function AppNavigator() {
         <Stack.Screen name="chat" />
       </Stack>
 
-      {/* Loading overlay while database and authentication initialize. */}
       {(!isReady || checkingAuth) && (
         <View
           style={[
