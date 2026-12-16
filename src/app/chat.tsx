@@ -360,6 +360,29 @@ export default function ChatScreen() {
 
     if (!trimmedMessage && !media?.imageBase64) return;
     if (loading) return;
+    // Prepare previous conversation messages for Gemini.
+// Exclude the welcome message and temporary error messages.
+const conversationHistory = messages
+  .filter(
+    (item) =>
+      item.id !== "welcome" &&
+      !item.id.startsWith("error-")
+  )
+  .slice(-12)
+  .map((item) => ({
+    role: item.sender === "ai" ? "assistant" : "user",
+    content: item.text.slice(0, 4000),
+  }));
+
+// Find the most recent image shared in this conversation.
+const previousImageMessage = [...messages]
+  .reverse()
+  .find(
+    (item) =>
+      item.sender === "user" &&
+      typeof item.imageUri === "string" &&
+      item.imageUri.length > 0
+  );
 
     const userMessage: Message = {
       id: `user-${Date.now()}`,
@@ -417,21 +440,48 @@ export default function ChatScreen() {
         );
       }
 
-      const response = await fetch(`${BACKEND_URL}/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          message: `${userMessage.text}
+      // Restore the previous image if this conversation contains one.
+// The image is stored locally, so it can be loaded again from its URI.
+let contextImageBase64: string | undefined;
+
+if (!media?.imageBase64 && previousImageMessage?.imageUri) {
+  try {
+    const savedImage = await FileSystem.readAsStringAsync(
+      previousImageMessage.imageUri,
+      {
+        encoding: FileSystem.EncodingType.Base64,
+      }
+    );
+
+    // Only attach images within the backend's size limit.
+    if (savedImage && savedImage.length <= 8_000_000) {
+      contextImageBase64 = savedImage;
+    }
+  } catch (imageError) {
+    console.warn(
+      "Previous conversation image could not be restored:",
+      imageError
+    );
+  }
+}
+
+const response = await fetch(`${BACKEND_URL}/chat`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${session.access_token}`,
+  },
+  body: JSON.stringify({
+    message: `${userMessage.text}
 
 Please format your answer clearly using Markdown when appropriate. Use descriptive headings, short paragraphs, bullet points or numbered steps, bold key terms, and fenced code blocks for programming examples. Keep simple answers concise.`,
-          imageBase64: media?.imageBase64,
-          imageMimeType: media?.imageMimeType,
-        }),
-      });
-
+    history: conversationHistory,
+    imageBase64: media?.imageBase64,
+    imageMimeType: media?.imageMimeType,
+    contextImageBase64,
+    contextImageMimeType: contextImageBase64 ? "image/jpeg" : undefined,
+  }),
+});
       const data = await response.json();
 
       if (!response.ok) {

@@ -763,10 +763,6 @@ app.post(
 );
 
 // -------------------------
-// Protected multimodal chat
-// Automatic multilingual support
-// Text, image and audio
-// -------------------------
 
 app.post(
   "/chat",
@@ -776,8 +772,11 @@ app.post(
     try {
       const {
         message,
+        history,
         imageBase64,
         imageMimeType,
+        contextImageBase64,
+        contextImageMimeType,
         audioBase64,
         audioMimeType,
       } = req.body ?? {};
@@ -785,15 +784,47 @@ app.post(
       const cleanMessage =
         typeof message === "string" ? message.trim() : "";
 
+      // Validate the current message.
       if (cleanMessage.length > 2000) {
         return res.status(400).json({
-          error:
-            "Message is too long. Maximum length is 2000 characters.",
+          error: "Message is too long. Maximum length is 2000 characters.",
         });
+      }
+
+      // Validate conversation history.
+      if (history !== undefined && !Array.isArray(history)) {
+        return res.status(400).json({
+          error: "Invalid conversation history.",
+        });
+      }
+
+      const chatHistory = Array.isArray(history) ? history : [];
+
+      if (chatHistory.length > 12) {
+        return res.status(400).json({
+          error: "Too much conversation history. Please start a new chat.",
+        });
+      }
+
+      for (const item of chatHistory) {
+        if (
+          !item ||
+          !["user", "assistant"].includes(item.role) ||
+          typeof item.content !== "string" ||
+          item.content.length > 4000
+        ) {
+          return res.status(400).json({
+            error: "Invalid conversation history message.",
+          });
+        }
       }
 
       const hasImage =
         imageBase64 !== undefined && imageBase64 !== null;
+
+      const hasContextImage =
+        contextImageBase64 !== undefined &&
+        contextImageBase64 !== null;
 
       const hasAudio =
         audioBase64 !== undefined && audioBase64 !== null;
@@ -804,35 +835,57 @@ app.post(
         });
       }
 
+      if (
+        hasContextImage &&
+        typeof contextImageBase64 !== "string"
+      ) {
+        return res.status(400).json({
+          error: "Invalid previous image data.",
+        });
+      }
+
       if (hasAudio && typeof audioBase64 !== "string") {
         return res.status(400).json({
           error: "Invalid audio data.",
         });
       }
 
-      if (!cleanMessage && !hasImage && !hasAudio) {
+      if (!cleanMessage && !hasImage && !hasContextImage && !hasAudio) {
         return res.status(400).json({
-          error:
-            "Please enter a message, take a photo, or record audio.",
+          error: "Please enter a message, take a photo, or record audio.",
         });
       }
 
-      if (hasImage && hasAudio) {
+      if ((hasImage || hasContextImage) && hasAudio) {
         return res.status(400).json({
-          error:
-            "Please send an image or audio recording separately.",
+          error: "Please send an image or audio recording separately.",
         });
       }
 
+      if (hasImage && hasContextImage) {
+        return res.status(400).json({
+          error: "Please send only one image at a time.",
+        });
+      }
+
+      // Build Gemini conversation history.
+      // Gemini uses "model" for assistant messages.
+      const contents: any[] = chatHistory.map((item: {
+        role: "user" | "assistant";
+        content: string;
+      }) => ({
+        role: item.role === "assistant" ? "model" : "user",
+        parts: [{ text: item.content }],
+      }));
+
+      // Build the current message parts.
       const parts: any[] = [];
 
       if (cleanMessage) {
-        parts.push({
-          text: cleanMessage,
-        });
+        parts.push({ text: cleanMessage });
       }
 
-      // Image processing
+      // Process a newly uploaded image.
       if (hasImage) {
         const allowedImageTypes = [
           "image/jpeg",
@@ -876,7 +929,49 @@ app.post(
         }
       }
 
-      // Audio processing
+      // Reattach an image shared earlier in this conversation.
+      if (hasContextImage) {
+        const allowedImageTypes = [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+        ];
+
+        if (
+          typeof contextImageMimeType !== "string" ||
+          !allowedImageTypes.includes(contextImageMimeType)
+        ) {
+          return res.status(400).json({
+            error: "Unsupported previous image format.",
+          });
+        }
+
+        if (contextImageBase64.length > 8_000_000) {
+          return res.status(413).json({
+            error: "Previous image is too large.",
+          });
+        }
+
+        if (!isValidBase64(contextImageBase64)) {
+          return res.status(400).json({
+            error: "Previous image data is invalid.",
+          });
+        }
+
+        parts.unshift({
+          text:
+            "The student previously shared this image in the same conversation. Use it as context for the student's latest question. Do not ask the student to upload it again unless necessary.",
+        });
+
+        parts.push({
+          inlineData: {
+            mimeType: contextImageMimeType,
+            data: contextImageBase64,
+          },
+        });
+      }
+
+      // Process audio.
       if (hasAudio) {
         const allowedAudioTypes = [
           "audio/mp4",
@@ -920,35 +1015,33 @@ app.post(
         });
       }
 
-      // Gemini response with automatic language detection
+      // Add the current user message after previous conversation turns.
+      contents.push({
+        role: "user",
+        parts,
+      });
+
       const response = await ai.models.generateContent({
         model: GEMINI_MODEL,
-
-        contents: [
-          {
-            role: "user",
-            parts,
-          },
-        ],
-
+        contents,
         config: {
           systemInstruction: `
 You are AI Mentor, a friendly, patient, intelligent and professional academic mentor.
 
 YOUR LANGUAGE RULES:
 
-1. Automatically identify the language used by the student in every message.
+1. Automatically identify the language used by the student in their latest message.
 2. Reply in the same language as the student's latest message.
 3. If the student writes in Urdu script, respond in Urdu script.
 4. If the student writes in Roman Urdu, respond in natural Roman Urdu.
 5. If the student writes in Hindi, respond in Hindi.
 6. If the student writes in English, respond in English.
-7. Support multilingual and mixed-language messages naturally, including Urdu-English and Hindi-English.
+7. Support multilingual and mixed-language messages naturally.
 8. Do not translate the student's question unless requested.
 9. If the student explicitly requests a different response language, follow that request.
 10. For images containing text, explain the content in the language of the student's message.
 11. For audio, identify the spoken language and respond in that language.
-12. If the language is unclear, use the language of the clearest part of the message. If still uncertain, politely ask the student which language they prefer.
+12. Use the conversation history to understand follow-up questions and references such as "it", "that", and "explain it again".
 
 TEACHING RULES:
 
@@ -959,6 +1052,7 @@ TEACHING RULES:
 - Use correct technical terminology.
 - Do not invent facts or details.
 - Adapt the difficulty to the student's apparent level.
+- Remember the context of the current conversation when answering follow-up questions.
 
 FORMATTING RULES:
 
@@ -972,7 +1066,6 @@ FORMATTING RULES:
 
 Always prioritize answering the student's actual question.
           `,
-
           maxOutputTokens: 1200,
         },
       });
@@ -989,9 +1082,8 @@ Always prioritize answering the student's actual question.
         success: true,
         reply,
       });
-
     } catch (error) {
-      console.error("Gemini request failed:", error);
+      console.error("Gemini chat request failed:", error);
 
       return res.status(500).json({
         error:
@@ -1001,214 +1093,6 @@ Always prioritize answering the student's actual question.
   }
 );
 
-
-// -------------------------
-// Protected multimodal chat
-// Text, image and audio
-// -------------------------
-
-app.post(
-  "/chat",
-  rateLimit,
-  authenticateSupabaseToken,
-  async (req: SupabaseAuthRequest, res: Response) => {
-    try {
-      const {
-        message,
-        imageBase64,
-        imageMimeType,
-        audioBase64,
-        audioMimeType,
-      } = req.body ?? {};
-
-      const cleanMessage =
-        typeof message === "string" ? message.trim() : "";
-
-      if (cleanMessage.length > 2000) {
-        return res.status(400).json({
-          error:
-            "Message is too long. Maximum length is 2000 characters.",
-        });
-      }
-
-      const hasImage = imageBase64 !== undefined && imageBase64 !== null;
-      const hasAudio = audioBase64 !== undefined && audioBase64 !== null;
-
-      if (
-        hasImage &&
-        typeof imageBase64 !== "string"
-      ) {
-        return res.status(400).json({
-          error: "Invalid image data.",
-        });
-      }
-
-      if (
-        hasAudio &&
-        typeof audioBase64 !== "string"
-      ) {
-        return res.status(400).json({
-          error: "Invalid audio data.",
-        });
-      }
-
-      if (!cleanMessage && !hasImage && !hasAudio) {
-        return res.status(400).json({
-          error:
-            "Please enter a message, take a photo, or record audio.",
-        });
-      }
-
-      if (hasImage && hasAudio) {
-        return res.status(400).json({
-          error:
-            "Please send an image or audio recording separately.",
-        });
-      }
-
-      const parts: any[] = [];
-
-      if (cleanMessage) {
-        parts.push({
-          text: cleanMessage,
-        });
-      }
-
-      // -------------------------
-      // Image processing
-      // -------------------------
-
-      if (hasImage) {
-        const allowedImageTypes = [
-          "image/jpeg",
-          "image/png",
-          "image/webp",
-        ];
-
-        if (
-          typeof imageMimeType !== "string" ||
-          !allowedImageTypes.includes(imageMimeType)
-        ) {
-          return res.status(400).json({
-            error: "Unsupported image format.",
-          });
-        }
-
-        if (imageBase64.length > 8_000_000) {
-          return res.status(413).json({
-            error: "Image is too large. Please use a smaller image.",
-          });
-        }
-
-        if (!isValidBase64(imageBase64)) {
-          return res.status(400).json({
-            error: "Image data is invalid.",
-          });
-        }
-
-        parts.push({
-          inlineData: {
-            mimeType: imageMimeType,
-            data: imageBase64,
-          },
-        });
-
-        if (!cleanMessage) {
-          parts.unshift({
-            text:
-              "Carefully examine this image. Describe what is visible and help the student understand it. Explain relevant text, diagrams, objects, and concepts. Do not invent details.",
-          });
-        }
-      }
-
-      // -------------------------
-      // Audio processing
-      // -------------------------
-
-      if (hasAudio) {
-        const allowedAudioTypes = [
-          "audio/mp4",
-          "audio/aac",
-          "audio/mpeg",
-          "audio/wav",
-        ];
-
-        if (
-          typeof audioMimeType !== "string" ||
-          !allowedAudioTypes.includes(audioMimeType)
-        ) {
-          return res.status(400).json({
-            error: "Unsupported audio format.",
-          });
-        }
-
-        if (audioBase64.length > 10_000_000) {
-          return res.status(413).json({
-            error:
-              "Audio is too large. Please record a shorter question.",
-          });
-        }
-
-        if (!isValidBase64(audioBase64)) {
-          return res.status(400).json({
-            error: "Audio data is invalid.",
-          });
-        }
-
-        parts.push({
-          inlineData: {
-            mimeType: audioMimeType,
-            data: audioBase64,
-          },
-        });
-
-        parts.push({
-          text:
-            "Listen to the attached audio, understand the student's spoken question, and answer it clearly. If the audio contains a question, answer that question. If it is unclear, politely ask the student to repeat it.",
-        });
-      }
-
-      // -------------------------
-      // Gemini response
-      // -------------------------
-
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: [
-          {
-            role: "user",
-            parts,
-          },
-        ],
-        config: {
-          systemInstruction:
-            "You are AI Mentor, a friendly, patient and intelligent academic mentor. Help students with programming, mobile app development, artificial intelligence, mathematics, science, studies, career planning and learning. Explain concepts clearly and step by step. When analyzing images, describe visible details accurately and help the student understand them. When listening to audio, understand the spoken question and answer naturally. Do not invent details that are not present.",
-          maxOutputTokens: 700,
-        },
-      });
-
-      const reply = response.text?.trim();
-
-      if (!reply) {
-        return res.status(502).json({
-          error: "AI did not return a response. Please try again.",
-        });
-      }
-
-      return res.json({
-        success: true,
-        reply,
-      });
-    } catch (error) {
-      console.error("Gemini request failed:", error);
-
-      return res.status(500).json({
-        error:
-          "Unable to process your request right now. Please try again.",
-      });
-    }
-  }
-);
 
 // -------------------------
 // JSON parsing error handler
