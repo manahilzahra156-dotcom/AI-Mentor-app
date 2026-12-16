@@ -45,3 +45,29 @@ example
 /ios
 /android
 backend/database/*.db
+
+# Additional build and secret files
+android/.gradle/
+android/app/build/
+android/build/
+*.keystore
+*.jks
+# Temporary files and logs
+*.log
+aimentor-app-error.txt
+aimentor-error.txt
+build-log.txt
+hs_err_pid*.log
+replay_pid*.log
+
+# Temporary folders and files
+node_modules_incomplete/
+adb
+echo
+npx
+package-lock_sdk57_old.json
+expo-rn-config-check.json
+rn-config-check.json
+
+# Local editor settings
+.vscode/settings.json

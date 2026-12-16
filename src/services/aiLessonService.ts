@@ -1,7 +1,7 @@
 
 import { getSupabaseSession } from "./supabaseAuth";
 
-const BACKEND_URL = "http://192.168.100.24:3000";
+const BACKEND_URL = "https://aimentor-backend-production.up.railway.app";
 
 export type LessonImprovementAction =
   | "expand"
